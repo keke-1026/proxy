@@ -15,6 +15,7 @@ const { pipeline } = require('stream');
 const { rewriteHtml, rewriteCss, proxify, isDirect } = require('./rewrite');
 const { encodeOrigin, decodeOrigin, toProxyPath, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
+const { createBeta } = require('./beta');
 
 const gzip = promisify(zlib.gzip);
 
@@ -257,6 +258,11 @@ app.get('/', (req, res) => {
   <button type="submit">アクセス</button>
   ${req.query.e ? '<p class="err">URLを解釈できませんでした。</p>' : ''}
 </form>
+<form id="fb" action="/beta/go" method="GET">
+  <input type="text" name="url" placeholder="ベータ版: example.com または検索ワード" required>
+  <button type="submit">ベータ版でアクセス</button>
+  <p><small>ベータ版は互換性改良の実験用（WebSocket対応など）。壊れることもあります。</small></p>
+</form>
 <footer><p><a href="/logout">ログアウト</a><br>&copy; 2026 keke</p></footer>
 <script src="/__home.js"></script>`
   );
@@ -265,8 +271,6 @@ app.get('/', (req, res) => {
 // ホーム画面のフォーム: 入力されたURLをブラウザ側でbase64にして /go?u=... へ送る。
 // 平文のURLが、履歴やサーバーへのリクエストに残らない。(JSが無効なら /go?url=... にフォールバック)
 const HOME_JS = String.raw`(function () {
-  var f = document.getElementById('f');
-  if (!f) return;
   function normalize(v) {
     v = v.trim();
     if (!v) return null;
@@ -276,16 +280,22 @@ const HOME_JS = String.raw`(function () {
     }
     return v;
   }
-  f.addEventListener('submit', function (e) {
-    try {
-      var v = normalize(f.elements.url.value);
-      if (!v) return;
-      var u = new URL(v);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
-      e.preventDefault();
-      location.href = '/go?u=' + btoa(u.href).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    } catch (err) { /* 失敗したら通常の送信 */ }
-  });
+  function bind(id, go) {
+    var f = document.getElementById(id);
+    if (!f) return;
+    f.addEventListener('submit', function (e) {
+      try {
+        var v = normalize(f.elements.url.value);
+        if (!v) return;
+        var u = new URL(v);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+        e.preventDefault();
+        location.href = go + '?u=' + btoa(u.href).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      } catch (err) { /* 失敗したら通常の送信 */ }
+    });
+  }
+  bind('f', '/go');
+  bind('fb', '/beta/go');
 })();
 `;
 
@@ -628,6 +638,12 @@ function proxyRequest(req, res, proxyUrl) {
   req.pipe(upReq);
 }
 
+// ベータ版 (/beta 配下。安定版とは分離した互換性改良の実験場)
+const beta = createBeta({
+  getSession, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
+});
+app.use('/beta', beta.router);
+
 app.use('/p', (req, res) => proxyRequest(req, res, req.originalUrl));
 
 // ==========================================
@@ -665,6 +681,12 @@ const server = app.listen(PORT, () => {
   }
   console.log(`外部ドメインの部品(画像/JS/CSS): ${ASSETS}`);
   if (ALLOW_PRIVATE) console.log('[!] ALLOW_PRIVATE=1: プライベートIPへの接続が許可されています。公開環境では無効にしてください。');
+});
+
+// WebSocket はベータ版だけ中継する
+server.on('upgrade', (req, socket, head) => {
+  if (req.url && req.url.startsWith('/beta/')) return beta.handleUpgrade(req, socket, head);
+  socket.destroy();
 });
 
 function shutdown() {
