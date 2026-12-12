@@ -1,13 +1,12 @@
 'use strict';
-// ベータ版プロキシ: /beta/p/<base64url(オリジン)>/<パス>?<クエリ>
+// バージョン付きプロキシの工場: createProxyVersion(deps, { prefix, shimFile, features })
 //
-// 安定版(/p/...)とは分離してあり、互換性改良の実験場。安定版のコードには触らない。
-// 安定版との違い:
-//   - WebSocket の中継 (upgrade)
-//   - shim が srcset / Worker / WebSocket のURLも変換する (beta-shim.js)
-//   - iframe の srcdoc の中身も書き換える
+//   prefix   : '/beta' や '/v3.1' など。この配下に /p/<base64url(オリジン)>/<パス> がぶら下がる
+//   shimFile : そのバージョンのクライアント側スクリプト（凍結したバージョンは専用ファイルを持つ）
+//   features : websocket / srcdoc / jsRewrite / legacyPath の有効・無効
 //
-// server.js から createBeta(deps) で作る。deps はセッション・エラー表示・エージェント等の共有部品。
+// 安定版(/p/...)は server.js + rewrite.js + shim.js のまま触らない。
+// ベータ版と旧バージョンはここから作る。旧バージョンは features を当時のままにして凍結する。
 
 const express = require('express');
 const cheerio = require('cheerio');
@@ -23,11 +22,7 @@ const { encodeOrigin, decodeOrigin, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup } = require('./ssrf');
 
 const gzip = promisify(zlib.gzip);
-const BETA_SHIM = fs.readFileSync(path.join(__dirname, 'beta-shim.js'));
 
-// ==========================================
-// URL 変換 (ベータ版は /beta/p/ プレフィックス)
-// ==========================================
 const SKIP = /^(#|data:|blob:|javascript:|mailto:|tel:|sms:|about:)/i;
 const FONT_EXT = /\.(?:woff2?|ttf|otf|eot)$/i;
 const ASSET_ATTRS = ['src', 'poster', 'background', 'data-src', 'data-original', 'data-lazy-src'];
@@ -36,185 +31,235 @@ const SRCSET_ATTRS = ['srcset', 'data-srcset'];
 const HREF_ASSET_TAGS = new Set(['link', 'image', 'use', 'script', 'feimage']);
 const CROSSORIGIN_TAGS = new Set(['img', 'script', 'link', 'video', 'audio', 'source', 'input']);
 const isDirect = (mode) => mode === 'auto' || mode === 'direct';
-const toBetaPath = (u) => `/beta/p/${encodeOrigin(u.origin)}${u.pathname}${u.search}${u.hash}`;
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function proxify(raw, base, ctx, asset) {
-  if (raw === undefined || raw === null) return raw;
-  const s = String(raw).trim();
-  if (!s || SKIP.test(s)) return raw;
-  let u;
-  try {
-    u = new URL(s, base);
-  } catch {
-    return raw;
-  }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return raw;
-  if (asset && ctx && ctx.direct && u.host !== ctx.baseHost && !FONT_EXT.test(u.pathname)) return u.href;
-  return toBetaPath(u);
-}
-
-function rewriteCss(css, base, ctx) {
-  return css
-    .replace(/@charset\s+["'][^"']*["']\s*;?/gi, '')
-    .replace(/@import\s+(["'])(.+?)\1/gi, (m, q, u) => `@import ${q}${proxify(u, base, ctx, true)}${q}`)
-    .replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, (m, q, u) => `url(${q}${proxify(u, base, ctx, true)}${q})`);
-}
-
-function rewriteSrcset(value, base, ctx) {
-  const out = [];
-  const n = value.length;
-  let i = 0;
-  while (i < n) {
-    while (i < n && /[\s,]/.test(value[i])) i++;
-    if (i >= n) break;
-    let start = i;
-    while (i < n && !/\s/.test(value[i])) i++;
-    let url = value.slice(start, i);
-    let desc = '';
-    if (url.endsWith(',')) {
-      url = url.replace(/,+$/, '');
-    } else {
-      start = i;
-      while (i < n && value[i] !== ',') i++;
-      desc = value.slice(start, i).trim();
-    }
-    const p = proxify(url, base, ctx, true);
-    out.push(desc ? `${p} ${desc}` : p);
-  }
-  return out.join(', ');
-}
-
-function jsonForScript(s) {
-  return JSON.stringify(s)
-    .replace(/</g, '\\u003c')
-    .replace(/[\u2028]/g, '\\u2028')
-    .replace(/[\u2029]/g, '\\u2029');
-}
-
-function rewriteHtml(html, docUrl, opts = {}, depth = 0) {
-  const mode = opts.assets || 'proxy';
-  const $ = cheerio.load(html);
-
-  let base = docUrl;
-  const baseEl = $('base[href]').first();
-  if (baseEl.length) {
-    try {
-      base = new URL(baseEl.attr('href'), docUrl).href;
-    } catch { /* ignore */ }
-  }
-  $('base').remove();
-
-  const ctx = { direct: isDirect(mode), baseHost: new URL(base).host };
-
-  $('meta').each((_, el) => {
-    const name = ($(el).attr('name') || '').toLowerCase();
-    if (name === 'referrer') {
-      $(el).remove();
-      return;
-    }
-    const he = ($(el).attr('http-equiv') || '').toLowerCase();
-    if (he === 'content-security-policy' || he === 'content-security-policy-report-only' || he === 'content-type') {
-      $(el).remove();
-    } else if (he === 'refresh') {
-      const c = $(el).attr('content') || '';
-      $(el).attr(
-        'content',
-        c.replace(/^(\s*[\d.]+\s*[;,]\s*(?:url\s*=\s*)?)(['"]?)(.*?)\2\s*$/i, (m, pre, q, u) => `${pre}${q}${proxify(u, base)}${q}`)
-      );
-    }
-  });
-  $('meta[charset]').remove();
-
-  $('*').each((_, el) => {
-    const a = el.attribs;
-    if (!a) return;
-
-    if (a.href !== undefined) a.href = proxify(a.href, base, ctx, HREF_ASSET_TAGS.has(el.name));
-    for (const name of ASSET_ATTRS) {
-      if (a[name] !== undefined) a[name] = proxify(a[name], base, ctx, true);
-    }
-    for (const name of NAV_ATTRS) {
-      if (a[name] !== undefined) a[name] = proxify(a[name], base);
-    }
-    if (el.name === 'object' && a.data !== undefined) a.data = proxify(a.data, base, ctx, true);
-    for (const name of SRCSET_ATTRS) {
-      if (a[name] !== undefined) a[name] = rewriteSrcset(a[name], base, ctx);
-    }
-    if (a.style !== undefined) a.style = rewriteCss(a.style, base, ctx);
-    // iframe の srcdoc は中身のHTMLも書き換える（入れ子は2段まで）
-    if (el.name === 'iframe' && a.srcdoc !== undefined && depth < 2) {
-      a.srcdoc = rewriteHtml(a.srcdoc, base, opts, depth + 1);
-    }
-
-    if (a.integrity !== undefined) delete a.integrity;
-    if (a.crossorigin !== undefined && ctx.direct && CROSSORIGIN_TAGS.has(el.name)) {
-      const v = el.name === 'link' ? a.href : a.src;
-      if (v && /^https?:\/\//i.test(v)) delete a.crossorigin;
-    }
-    if (a.referrerpolicy !== undefined) delete a.referrerpolicy;
-    if (a.rel !== undefined && /\bnoreferrer\b/i.test(a.rel)) {
-      const rel = a.rel.replace(/\bnoreferrer\b/gi, '').replace(/\s+/g, ' ').trim();
-      if (rel) a.rel = rel;
-      else delete a.rel;
-    }
-  });
-
-  $('style').each((_, el) => {
-    for (const c of el.children || []) {
-      if (c.type === 'text' && typeof c.data === 'string') c.data = rewriteCss(c.data, base, ctx);
-    }
-  });
-
-  const inject =
-    '<meta charset="utf-8">' +
-    '<meta name="referrer" content="same-origin">' +
-    `<script>window.__PX_COOKIES=${jsonForScript(opts.cookieString || '')};window.__PX_ASSETS=${jsonForScript(mode)};${opts.debug ? 'window.__PX_DEBUG=true;' : ''}</script>` +
-    '<script src="/beta/__shim.js"></script>';
-  $('head').prepend(inject);
-
-  return $.html();
-}
-
-// ==========================================
-// プロキシ本体
-// ==========================================
-const HOP = [
-  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
-  'te', 'trailer', 'transfer-encoding', 'upgrade',
-];
-const DROP_REQ = new Set([
-  ...HOP, 'host', 'cookie', 'origin', 'referer', 'accept-encoding', 'expect',
-  'forwarded', 'via', 'x-real-ip', 'x-keke-hop',
-]);
-const DROP_RES = new Set([
-  ...HOP, 'set-cookie', 'content-security-policy', 'content-security-policy-report-only',
-  'x-frame-options', 'strict-transport-security', 'public-key-pins', 'public-key-pins-report-only',
-  'report-to', 'nel', 'cross-origin-opener-policy', 'cross-origin-embedder-policy',
-  'cross-origin-resource-policy', 'link', 'alt-svc', 'clear-site-data',
-]);
-
-const BETA_PATH = /^\/beta\/p\/([A-Za-z0-9_-]+)([^?#]*)(\?[^#]*)?/;
-const HOST_OK = /^(?:[a-z0-9_.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
-
-function parseBetaUrl(url) {
-  const m = BETA_PATH.exec(url);
-  if (!m) return null;
-  const originUrl = decodeOrigin(m[1]);
-  if (!originUrl || !HOST_OK.test(originUrl.host)) return null;
-  let target;
-  try {
-    target = new URL(`${originUrl.origin}${m[2] || '/'}${m[3] || ''}`);
-  } catch {
-    return null;
-  }
-  if (target.username || target.password) return null;
-  return { target, needsSlash: !m[2], prefix: `/beta/p/${m[1]}`, query: m[3] || '' };
-}
-
-function createBeta(deps) {
+function createProxyVersion(deps, opts) {
   const { getSession, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
+  const prefix = opts.prefix;
+  const features = Object.assign(
+    { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false },
+    opts.features
+  );
+  const shimContent = fs.readFileSync(path.join(__dirname, opts.shimFile));
+  const stateKey = 'lastUpstream:' + prefix;
+  const logTag = '[' + prefix.slice(1) + '-up]';
 
-  // Referer がベータ版のページなら、その上流URLを返す
+  const toVersionPath = (u) => `${prefix}/p/${encodeOrigin(u.origin)}${u.pathname}${u.search}${u.hash}`;
+
+  function proxify(raw, base, ctx, asset) {
+    if (raw === undefined || raw === null) return raw;
+    const s = String(raw).trim();
+    if (!s || SKIP.test(s)) return raw;
+    let u;
+    try {
+      u = new URL(s, base);
+    } catch {
+      return raw;
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return raw;
+    if (asset && ctx && ctx.direct && u.host !== ctx.baseHost && !FONT_EXT.test(u.pathname)) return u.href;
+    return toVersionPath(u);
+  }
+
+  function rewriteCss(css, base, ctx) {
+    return css
+      .replace(/@charset\s+["'][^"']*["']\s*;?/gi, '')
+      .replace(/@import\s+(["'])(.+?)\1/gi, (m, q, u) => `@import ${q}${proxify(u, base, ctx, true)}${q}`)
+      .replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, (m, q, u) => `url(${q}${proxify(u, base, ctx, true)}${q})`);
+  }
+
+  // JS コード内の「URLそのもの」の文字列リテラルだけを書き換える（部分文字列やテンプレート展開は触らない）
+  function rewriteJs(code, base) {
+    return code.replace(/(['"`])(https?:\/\/[^'"`\s\\${}]+)\1/g, (m, q, u) => {
+      const p = proxify(u, base);
+      return p === u ? m : q + p + q;
+    });
+  }
+
+  function rewriteSrcset(value, base, ctx) {
+    const out = [];
+    const n = value.length;
+    let i = 0;
+    while (i < n) {
+      while (i < n && /[\s,]/.test(value[i])) i++;
+      if (i >= n) break;
+      let start = i;
+      while (i < n && !/\s/.test(value[i])) i++;
+      let url = value.slice(start, i);
+      let desc = '';
+      if (url.endsWith(',')) {
+        url = url.replace(/,+$/, '');
+      } else {
+        start = i;
+        while (i < n && value[i] !== ',') i++;
+        desc = value.slice(start, i).trim();
+      }
+      const p = proxify(url, base, ctx, true);
+      out.push(desc ? `${p} ${desc}` : p);
+    }
+    return out.join(', ');
+  }
+
+  function jsonForScript(s) {
+    return JSON.stringify(s)
+      .replace(/</g, '\\u003c')
+      .replace(/[\u2028]/g, '\\u2028')
+      .replace(/[\u2029]/g, '\\u2029');
+  }
+
+  function rewriteHtml(html, docUrl, rwOpts = {}, depth = 0) {
+    const mode = rwOpts.assets || 'proxy';
+    const $ = cheerio.load(html);
+
+    let base = docUrl;
+    const baseEl = $('base[href]').first();
+    if (baseEl.length) {
+      try {
+        base = new URL(baseEl.attr('href'), docUrl).href;
+      } catch { /* ignore */ }
+    }
+    $('base').remove();
+
+    const ctx = { direct: isDirect(mode), baseHost: new URL(base).host };
+
+    $('meta').each((_, el) => {
+      const name = ($(el).attr('name') || '').toLowerCase();
+      if (name === 'referrer') {
+        $(el).remove();
+        return;
+      }
+      const he = ($(el).attr('http-equiv') || '').toLowerCase();
+      if (he === 'content-security-policy' || he === 'content-security-policy-report-only' || he === 'content-type') {
+        $(el).remove();
+      } else if (he === 'refresh') {
+        const c = $(el).attr('content') || '';
+        $(el).attr(
+          'content',
+          c.replace(/^(\s*[\d.]+\s*[;,]\s*(?:url\s*=\s*)?)(['"]?)(.*?)\2\s*$/i, (m, pre, q, u) => `${pre}${q}${proxify(u, base)}${q}`)
+        );
+      }
+    });
+    $('meta[charset]').remove();
+
+    $('*').each((_, el) => {
+      const a = el.attribs;
+      if (!a) return;
+
+      if (a.href !== undefined) a.href = proxify(a.href, base, ctx, HREF_ASSET_TAGS.has(el.name));
+      for (const name of ASSET_ATTRS) {
+        if (a[name] !== undefined) a[name] = proxify(a[name], base, ctx, true);
+      }
+      for (const name of NAV_ATTRS) {
+        if (a[name] !== undefined) a[name] = proxify(a[name], base);
+      }
+      if (el.name === 'object' && a.data !== undefined) a.data = proxify(a.data, base, ctx, true);
+      for (const name of SRCSET_ATTRS) {
+        if (a[name] !== undefined) a[name] = rewriteSrcset(a[name], base, ctx);
+      }
+      if (a.style !== undefined) a.style = rewriteCss(a.style, base, ctx);
+      if (features.srcdoc && el.name === 'iframe' && a.srcdoc !== undefined && depth < 2) {
+        a.srcdoc = rewriteHtml(a.srcdoc, base, rwOpts, depth + 1);
+      }
+
+      if (a.integrity !== undefined) delete a.integrity;
+      if (a.crossorigin !== undefined && ctx.direct && CROSSORIGIN_TAGS.has(el.name)) {
+        const v = el.name === 'link' ? a.href : a.src;
+        if (v && /^https?:\/\//i.test(v)) delete a.crossorigin;
+      }
+      if (a.referrerpolicy !== undefined) delete a.referrerpolicy;
+      if (a.rel !== undefined && /\bnoreferrer\b/i.test(a.rel)) {
+        const rel = a.rel.replace(/\bnoreferrer\b/gi, '').replace(/\s+/g, ' ').trim();
+        if (rel) a.rel = rel;
+        else delete a.rel;
+      }
+    });
+
+    $('style').each((_, el) => {
+      for (const c of el.children || []) {
+        if (c.type === 'text' && typeof c.data === 'string') c.data = rewriteCss(c.data, base, ctx);
+      }
+    });
+
+    if (features.jsRewrite) {
+      $('script:not([src])').each((_, el) => {
+        const type = (el.attribs && el.attribs.type || '').toLowerCase();
+        if (type && !/(?:java|ecma)script|module/.test(type)) return;
+        for (const c of el.children || []) {
+          if (c.type === 'text' && typeof c.data === 'string') c.data = rewriteJs(c.data, base);
+        }
+      });
+    }
+
+    const inject =
+      '<meta charset="utf-8">' +
+      '<meta name="referrer" content="same-origin">' +
+      `<script>window.__PX_COOKIES=${jsonForScript(rwOpts.cookieString || '')};window.__PX_ASSETS=${jsonForScript(mode)};${rwOpts.debug ? 'window.__PX_DEBUG=true;' : ''}</script>` +
+      `<script src="${prefix}/__shim.js"></script>`;
+    $('head').prepend(inject);
+
+    return $.html();
+  }
+
+  // ==========================================
+  // プロキシ本体
+  // ==========================================
+  const HOP = [
+    'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
+    'te', 'trailer', 'transfer-encoding', 'upgrade',
+  ];
+  const DROP_REQ = new Set([
+    ...HOP, 'host', 'cookie', 'origin', 'referer', 'accept-encoding', 'expect',
+    'forwarded', 'via', 'x-real-ip', 'x-keke-hop',
+  ]);
+  const DROP_RES = new Set([
+    ...HOP, 'set-cookie', 'content-security-policy', 'content-security-policy-report-only',
+    'x-frame-options', 'strict-transport-security', 'public-key-pins', 'public-key-pins-report-only',
+    'report-to', 'nel', 'cross-origin-opener-policy', 'cross-origin-embedder-policy',
+    'cross-origin-resource-policy', 'link', 'alt-svc', 'clear-site-data',
+  ]);
+
+  const ENCODED_PATH = new RegExp('^' + escapeRegExp(prefix) + '/p/([A-Za-z0-9_-]+)([^?#]*)(\\?[^#]*)?');
+  const LEGACY_PATH = new RegExp('^' + escapeRegExp(prefix) + '/p/(https?)/([^/?#]+)([^?#]*)(\\?[^#]*)?');
+  const HOST_OK = /^(?:[a-z0-9_.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
+
+  function parseVersionUrl(url) {
+    let originUrl;
+    let p;
+    let q;
+    let seg;
+    if (features.legacyPath) {
+      const lm = LEGACY_PATH.exec(url);
+      if (lm) {
+        if (!HOST_OK.test(lm[2])) return null;
+        try {
+          originUrl = new URL(`${lm[1].toLowerCase()}://${lm[2]}`);
+        } catch {
+          return null;
+        }
+        seg = `${lm[1]}/${lm[2]}`;
+        p = lm[3];
+        q = lm[4];
+      }
+    }
+    if (!originUrl) {
+      const m = ENCODED_PATH.exec(url);
+      if (!m) return null;
+      originUrl = decodeOrigin(m[1]);
+      if (!originUrl || !HOST_OK.test(originUrl.host)) return null;
+      seg = m[1];
+      p = m[2];
+      q = m[3];
+    }
+    let target;
+    try {
+      target = new URL(`${originUrl.origin}${p || '/'}${q || ''}`);
+    } catch {
+      return null;
+    }
+    if (target.username || target.password) return null;
+    return { target, needsSlash: !p, prefix: `${prefix}/p/${seg}`, query: q || '' };
+  }
+
   function upstreamFromReferer(req) {
     const ref = req.headers.referer;
     if (!ref) return null;
@@ -225,7 +270,7 @@ function createBeta(deps) {
       return null;
     }
     if (r.host !== req.headers.host) return null;
-    const p = parseBetaUrl(r.pathname + r.search);
+    const p = parseVersionUrl(r.pathname + r.search);
     return p ? p.target : null;
   }
 
@@ -322,16 +367,19 @@ function createBeta(deps) {
     const text = decodeText(buf, upRes.headers['content-type'], kind);
     const body = kind === 'html'
       ? rewriteHtml(text, target.href, { cookieString: cookieSnapshot(sess, target), assets: ASSETS, debug: DEBUG })
-      : rewriteCss(text, target.href, { direct: isDirect(ASSETS), baseHost: target.host });
+      : kind === 'css'
+        ? rewriteCss(text, target.href, { direct: isDirect(ASSETS), baseHost: target.host })
+        : rewriteJs(text, target.href);
     let bodyBuf = Buffer.from(body, 'utf8');
 
-    out['content-type'] = (kind === 'html' ? 'text/html' : 'text/css') + '; charset=utf-8';
+    out['content-type'] =
+      (kind === 'html' ? 'text/html' : kind === 'css' ? 'text/css' : 'text/javascript') + '; charset=utf-8';
     delete out['content-encoding'];
     delete out['content-length'];
     delete out['accept-ranges'];
+    delete out.etag;
+    delete out['last-modified'];
     if (kind === 'html') {
-      delete out.etag;
-      delete out['last-modified'];
       delete out.expires;
       out['cache-control'] = 'private, no-cache';
     }
@@ -347,7 +395,7 @@ function createBeta(deps) {
 
   function onUpstreamResponse(req, res, upRes, target, sess) {
     const status = upRes.statusCode;
-    if (DEBUG && status >= 400) console.log('[beta-up]', status, req.method, target.href);
+    if (DEBUG && status >= 400) console.log(logTag, status, req.method, target.href);
     storeCookies(sess, upRes, target);
 
     const out = {};
@@ -361,13 +409,16 @@ function createBeta(deps) {
     out['referrer-policy'] = 'same-origin';
 
     const ct = String(upRes.headers['content-type'] || '').toLowerCase();
-    const kind = /^(text\/html|application\/xhtml\+xml)/.test(ct) ? 'html' : /^text\/css/.test(ct) ? 'css' : null;
+    const kind = /^(text\/html|application\/xhtml\+xml)/.test(ct) ? 'html'
+      : /^text\/css/.test(ct) ? 'css'
+      : features.jsRewrite && /^(?:text|application)\/(?:x-)?(?:java|ecma)script/.test(ct) ? 'js'
+      : null;
     const rewritable = kind && req.method !== 'HEAD' && status !== 204 && status !== 304 && status !== 206;
 
     if (rewritable) {
       const dest = req.headers['sec-fetch-dest'];
       if (kind === 'html' && (!dest || dest === 'document')) {
-        sess.lastUpstreamBeta = { origin: target.origin };
+        sess[stateKey] = { origin: target.origin };
       }
       sendRewritten({ req, res, upRes, out, kind, target, sess }).catch((err) => {
         const [code, msg] = describeError(err);
@@ -383,12 +434,12 @@ function createBeta(deps) {
   function proxyRequest(req, res, proxyUrl) {
     if (req.headers['x-keke-hop']) return sendError(res, 508, 'プロキシのループを検出しました。');
 
-    const parsed = parseBetaUrl(proxyUrl);
+    const parsed = parseVersionUrl(proxyUrl);
     if (!parsed) return sendError(res, 400, 'URLが不正です。');
-    const { target, needsSlash, prefix, query } = parsed;
+    const { target, needsSlash, prefix: pfx, query } = parsed;
 
     if (needsSlash) {
-      return res.redirect(req.method === 'GET' ? 302 : 307, `${prefix}/${query}`);
+      return res.redirect(req.method === 'GET' ? 302 : 307, `${pfx}/${query}`);
     }
     if (target.host.toLowerCase() === String(req.headers.host || '').toLowerCase()) {
       return sendError(res, 403, 'このプロキシ自身には接続できません。');
@@ -414,7 +465,7 @@ function createBeta(deps) {
       upReq.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
     });
     upReq.on('error', (err) => {
-      if (DEBUG) console.log('[beta-up] error', (err && (err.code || err.message)) || 'unknown', req.method, target.href);
+      if (DEBUG) console.log(logTag, 'error', (err && (err.code || err.message)) || 'unknown', req.method, target.href);
       const [code, msg] = describeError(err);
       sendError(res, code, msg);
     });
@@ -430,7 +481,7 @@ function createBeta(deps) {
   }
 
   // ==========================================
-  // WebSocket 中継
+  // WebSocket 中継 (features.websocket のときだけ使う)
   // ==========================================
   function handleUpgrade(req, socket, head) {
     const fail = (code, msg) => {
@@ -444,7 +495,7 @@ function createBeta(deps) {
     if (!sess) return fail(401, 'Unauthorized');
     if (req.headers['x-keke-hop']) return fail(508, 'Loop Detected');
 
-    const parsed = parseBetaUrl(req.url);
+    const parsed = parseVersionUrl(req.url);
     if (!parsed || parsed.needsSlash) return fail(400, 'Bad Request');
     const { target } = parsed;
     if (target.host.toLowerCase() === String(req.headers.host || '').toLowerCase()) return fail(403, 'Forbidden');
@@ -464,7 +515,7 @@ function createBeta(deps) {
       method: 'GET',
       path: target.pathname + target.search,
       headers,
-      agent: false, // upgrade は専用ソケットが要るので keepAlive エージェントを使わない
+      agent: false,
       lookup: safeLookup,
     });
 
@@ -474,7 +525,7 @@ function createBeta(deps) {
       storeCookies(sess, upRes, target);
       const lines = [`HTTP/1.1 101 ${upRes.statusMessage || 'Switching Protocols'}`];
       for (const [k, v] of Object.entries(upRes.headers)) {
-        if (k === 'set-cookie') continue; // Cookie はジャー側で管理する
+        if (k === 'set-cookie') continue;
         if (Array.isArray(v)) v.forEach((val) => lines.push(`${k}: ${val}`));
         else lines.push(`${k}: ${v}`);
       }
@@ -493,19 +544,19 @@ function createBeta(deps) {
       socket.on('close', () => upSocket.destroy());
     });
     upReq.on('response', (upRes) => {
-      if (DEBUG) console.log('[beta-ws] refused', upRes.statusCode, target.href);
+      if (DEBUG) console.log(logTag, 'ws refused', upRes.statusCode, target.href);
       upRes.resume();
       fail(upRes.statusCode || 502, 'Bad Gateway');
     });
     upReq.on('error', (err) => {
-      if (DEBUG) console.log('[beta-ws] error', (err && (err.code || err.message)) || 'unknown', target.href);
+      if (DEBUG) console.log(logTag, 'ws error', (err && (err.code || err.message)) || 'unknown', target.href);
       fail(502, 'Bad Gateway');
     });
     upReq.end();
   }
 
   // ==========================================
-  // ルーター (/beta 配下。認証ゲートの後ろにマウントされる前提)
+  // ルーター (認証ゲートの後ろにマウントされる前提)
   // ==========================================
   const router = express.Router();
 
@@ -529,19 +580,19 @@ function createBeta(deps) {
     try {
       const t = new URL(u);
       if (t.protocol !== 'http:' && t.protocol !== 'https:') throw new Error('scheme');
-      res.redirect(toBetaPath(t));
+      res.redirect(toVersionPath(t));
     } catch {
       res.redirect('/?e=1');
     }
   });
 
   router.post('/__log', express.json({ limit: '4kb' }), (req, res) => {
-    if (DEBUG) console.log('[beta-client]', JSON.stringify(req.body || {}).slice(0, 700));
+    if (DEBUG) console.log('[' + prefix.slice(1) + '-client]', JSON.stringify(req.body || {}).slice(0, 700));
     res.sendStatus(204);
   });
 
   router.get('/__shim.js', (req, res) => {
-    res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, max-age=300' }).send(BETA_SHIM);
+    res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, max-age=300' }).send(shimContent);
   });
 
   router.post('/__cookie', express.json({ limit: '8kb' }), (req, res) => {
@@ -560,22 +611,21 @@ function createBeta(deps) {
 
   router.use('/p', (req, res) => proxyRequest(req, res, req.originalUrl));
 
-  // /beta/<path> のような、JS が組み立てたベータ配下のルート直下URLを元サイトとして扱う
   const isNavigation = (req) => {
     const dest = req.headers['sec-fetch-dest'];
     return req.headers['sec-fetch-mode'] === 'navigate' || dest === 'document' || dest === 'iframe' || dest === 'frame';
   };
   router.use((req, res) => {
     const page = upstreamFromReferer(req);
-    const up = page ? { origin: page.origin } : req.sess && req.sess.lastUpstreamBeta;
+    const up = page ? { origin: page.origin } : req.sess && req.sess[stateKey];
     if (!up) return sendError(res, 404, 'ページが見つかりません。');
-    const rest = req.originalUrl.replace(/^\/beta/, '');
-    const proxyUrl = `/beta/p/${encodeOrigin(up.origin)}${rest}`;
+    const rest = req.originalUrl.slice(prefix.length);
+    const proxyUrl = `${prefix}/p/${encodeOrigin(up.origin)}${rest}`;
     if (isNavigation(req)) return res.redirect(307, proxyUrl);
     proxyRequest(req, res, proxyUrl);
   });
 
-  return { router, handleUpgrade };
+  return { router, handleUpgrade, prefix, features };
 }
 
-module.exports = { createBeta };
+module.exports = { createProxyVersion };

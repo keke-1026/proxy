@@ -15,7 +15,7 @@ const { pipeline } = require('stream');
 const { rewriteHtml, rewriteCss, proxify, isDirect } = require('./rewrite');
 const { encodeOrigin, decodeOrigin, toProxyPath, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
-const { createBeta } = require('./beta');
+const { createProxyVersion } = require('./beta');
 
 const gzip = promisify(zlib.gzip);
 
@@ -43,6 +43,19 @@ const ASSETS = ['auto', 'direct', 'proxy'].includes(process.env.EXTERNAL_ASSETS)
 // DEBUG_LOG=1: 上流がエラー(4xx/5xx・接続失敗)を返したURLと、ページ内のJSエラーをログに出す。
 // 「動かないサイトの原因」を調べるためのもの。訪問先のURLがログに残るので、普段は無効のままにする。
 const DEBUG = process.env.DEBUG_LOG === '1';
+
+// 旧バージョン（ホーム画面の下に残していく。新しい順に並べる）
+// ベータ版が安定版に昇格したら、旧安定版をここに追加して凍結する。
+const OLD_VERSIONS = [
+  {
+    id: 'fv31',
+    label: 'v3.1',
+    prefix: '/v3.1',
+    shimFile: 'versions/v3.1-shim.js',
+    features: { legacyPath: true },
+    note: 'ベータ版の前の安定版',
+  },
+];
 
 const MAX_REWRITE_BYTES = Number(process.env.MAX_REWRITE_BYTES) || 15 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS) || 30000;
@@ -133,6 +146,7 @@ function sendPage(res, status, title, body) {
   :root { color-scheme: light dark; }
   body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 12vh auto; padding: 0 1rem; line-height: 1.6; }
   h1 { font-size: 1.3rem; }
+  h2 { font-size: 1.1rem; margin-top: 2.5rem; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: .6rem; font-size: 1rem; }
   button { margin-top: .6rem; padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
   small, footer { opacity: .7; }
@@ -248,6 +262,12 @@ app.get('/logout', (req, res) => {
 app.get('/__home', (req, res) => res.redirect('/'));
 
 app.get('/', (req, res) => {
+  const oldForms = OLD_VERSIONS.map((v) => `
+<form id="${v.id}" action="${v.prefix}/go" method="GET">
+  <input type="text" name="url" placeholder="${escapeHtml(v.label)}: example.com または検索ワード" required>
+  <button type="submit">${escapeHtml(v.label)}でアクセス</button>
+  ${v.note ? `<p><small>${escapeHtml(v.note)}</small></p>` : ''}
+</form>`).join('');
   sendPage(
     res,
     200,
@@ -263,6 +283,7 @@ app.get('/', (req, res) => {
   <button type="submit">ベータ版でアクセス</button>
   <p><small>ベータ版は互換性改良の実験用（WebSocket対応など）。壊れることもあります。</small></p>
 </form>
+${OLD_VERSIONS.length ? `<h2>旧バージョン</h2>${oldForms}` : ''}
 <footer><p><a href="/logout">ログアウト</a><br>&copy; 2026 keke</p></footer>
 <script src="/__home.js"></script>`
   );
@@ -296,6 +317,7 @@ const HOME_JS = String.raw`(function () {
   }
   bind('f', '/go');
   bind('fb', '/beta/go');
+` + OLD_VERSIONS.map((v) => `  bind('${v.id}', '${v.prefix}/go');`).join('\n') + `
 })();
 `;
 
@@ -638,11 +660,20 @@ function proxyRequest(req, res, proxyUrl) {
   req.pipe(upReq);
 }
 
-// ベータ版 (/beta 配下。安定版とは分離した互換性改良の実験場)
-const beta = createBeta({
+// ベータ版と旧バージョン (/beta, /v3.1 などの配下。安定版とは分離)
+const versionDeps = {
   getSession, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
+};
+const beta = createProxyVersion(versionDeps, {
+  prefix: '/beta',
+  shimFile: 'beta-shim.js',
+  features: { websocket: true, srcdoc: true, jsRewrite: true },
 });
 app.use('/beta', beta.router);
+for (const v of OLD_VERSIONS) {
+  const inst = createProxyVersion(versionDeps, { prefix: v.prefix, shimFile: v.shimFile, features: v.features });
+  app.use(v.prefix, inst.router);
+}
 
 app.use('/p', (req, res) => proxyRequest(req, res, req.originalUrl));
 

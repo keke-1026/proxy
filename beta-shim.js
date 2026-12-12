@@ -380,4 +380,169 @@
       },
     });
   });
+
+  // localStorage / sessionStorage の分離（ベータ版のみ）
+  // プロキシと同じオリジンだと全サイトで共有されてしまうので、上流オリジンごとに名前空間を分ける。
+  guard(function () {
+    var up = upstream();
+    if (!up || typeof Proxy === 'undefined') return;
+    var NS = '__px:' + up.origin + ':';
+    function wrapStorage(storage) {
+      if (!storage) return storage;
+      var methods = {
+        getItem: function (k) { return storage.getItem(NS + k); },
+        setItem: function (k, v) { storage.setItem(NS + k, String(v)); },
+        removeItem: function (k) { storage.removeItem(NS + k); },
+        clear: function () {
+          var keys = [];
+          for (var i = 0; i < storage.length; i++) {
+            var k = storage.key(i);
+            if (k && k.indexOf(NS) === 0) keys.push(k);
+          }
+          keys.forEach(function (k) { storage.removeItem(k); });
+        },
+        key: function (i) {
+          var seen = 0;
+          for (var j = 0; j < storage.length; j++) {
+            var k = storage.key(j);
+            if (k && k.indexOf(NS) === 0) {
+              if (seen === i) return k.slice(NS.length);
+              seen++;
+            }
+          }
+          return null;
+        },
+      };
+      function count() {
+        var n = 0;
+        for (var i = 0; i < storage.length; i++) {
+          var k = storage.key(i);
+          if (k && k.indexOf(NS) === 0) n++;
+        }
+        return n;
+      }
+      return new Proxy(storage, {
+        get: function (t, prop) {
+          if (prop === 'length') return count();
+          if (Object.prototype.hasOwnProperty.call(methods, prop)) return methods[prop];
+          if (typeof prop === 'string') {
+            var v = t.getItem(NS + prop);
+            return v === null ? undefined : v;
+          }
+          return t[prop];
+        },
+        set: function (t, prop, value) {
+          if (typeof prop === 'string' && prop !== 'length' && !Object.prototype.hasOwnProperty.call(methods, prop)) {
+            t.setItem(NS + prop, String(value));
+            return true;
+          }
+          return false;
+        },
+        deleteProperty: function (t, prop) {
+          if (typeof prop === 'string') t.removeItem(NS + prop);
+          return true;
+        },
+        has: function (t, prop) {
+          if (typeof prop === 'string' && prop !== 'length' && !Object.prototype.hasOwnProperty.call(methods, prop)) {
+            return t.getItem(NS + prop) !== null;
+          }
+          return prop in t;
+        },
+        ownKeys: function (t) {
+          var keys = [];
+          for (var i = 0; i < t.length; i++) {
+            var k = t.key(i);
+            if (k && k.indexOf(NS) === 0) keys.push(k.slice(NS.length));
+          }
+          return keys;
+        },
+        getOwnPropertyDescriptor: function (t, prop) {
+          if (typeof prop === 'string') {
+            var v = t.getItem(NS + prop);
+            if (v !== null) return { value: v, writable: true, enumerable: true, configurable: true };
+          }
+          return Object.getOwnPropertyDescriptor(t, prop);
+        },
+      });
+    }
+    ['localStorage', 'sessionStorage'].forEach(function (name) {
+      try {
+        var wrapped = wrapStorage(window[name]);
+        Object.defineProperty(window, name, {
+          configurable: true,
+          enumerable: true,
+          get: function () { return wrapped; },
+        });
+      } catch (e) { /* 諦める */ }
+    });
+  });
+
+  // location の偽装（ベータ版のみ。href は unforgeable なので触れない）
+  guard(function () {
+    if (!upstream()) return;
+    function currentUrl() {
+      var p = parseProxyPath(location.pathname);
+      return p ? new URL(p.origin + p.rest + location.search + location.hash) : null;
+    }
+    ['hostname', 'host', 'protocol', 'port', 'pathname', 'search', 'hash', 'origin'].forEach(function (k) {
+      try {
+        Object.defineProperty(location, k, {
+          configurable: true,
+          enumerable: true,
+          get: function () {
+            var u = currentUrl();
+            return u ? u[k] : '';
+          },
+          set: function (v) {
+            var u = currentUrl();
+            if (!u) return;
+            u[k] = v;
+            location.href = toProxy(u.href);
+          },
+        });
+      } catch (e) { /* unforgeable なものは諦める */ }
+    });
+  });
+
+  // document.referrer を上流URLに戻す（ベータ版のみ）
+  guard(function () {
+    var d = Object.getOwnPropertyDescriptor(Document.prototype, 'referrer');
+    if (!d || !d.get) return;
+    Object.defineProperty(Document.prototype, 'referrer', {
+      configurable: true,
+      enumerable: d.enumerable,
+      get: function () {
+        var r = d.get.call(document);
+        try {
+          var ru = new URL(r);
+          if (ru.origin === location.origin) {
+            var p = parseProxyPath(ru.pathname);
+            if (p) return p.origin + p.rest + ru.search;
+          }
+        } catch (e) { /* そのまま返す */ }
+        return r;
+      },
+    });
+  });
+
+  // Function / eval のコード文字列内のURL書き換え（ベータ版のみ。直接evalは追えない）
+  guard(function () {
+    function rewriteJsUrls(code) {
+      return String(code).replace(/(['"`])(https?:\/\/[^'"`\s\\${}]+)\1/g, function (m, q, u) {
+        var p = toProxy(u);
+        return p === u ? m : q + p + q;
+      });
+    }
+    var OrigFunction = window.Function;
+    window.Function = function () {
+      var args = Array.prototype.slice.call(arguments);
+      if (args.length) args[args.length - 1] = rewriteJsUrls(args[args.length - 1]);
+      return OrigFunction.apply(null, args);
+    };
+    window.Function.prototype = OrigFunction.prototype;
+    var origEval = window.eval;
+    window.eval = function (code) {
+      return origEval.call(window, typeof code === 'string' ? rewriteJsUrls(code) : code);
+    };
+  });
 })();
