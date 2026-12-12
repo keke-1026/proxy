@@ -62,6 +62,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  // Google Fonts は直接読ませる（プロキシ経由にするとホームのフォントがCSPで弾かれる）
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return;
   // 既にプロキシ経由の通信はそのまま通す（静的ファイルだけキャッシュする）
   if (url.origin === self.location.origin && url.pathname.startsWith(PREFIX + '/')) {
     if (
