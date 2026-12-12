@@ -15,7 +15,7 @@ const { rewriteHtml, rewriteCss, proxify, isDirect } = require('./rewrite');
 const { encodeOrigin, decodeOrigin, toProxyPath, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
 const { createProxyVersion } = require('./beta');
-const { createShare, getShare, createReport, SHARE_ID_RE } = require('./share');
+const { createShare, getShare, createReport, listReports, SHARE_ID_RE } = require('./share');
 const upstream = require('./upstream');
 const { fixBrowserHeaders } = require('./headers');
 
@@ -875,6 +875,60 @@ app.post('/__share', express.json({ limit: '4kb' }), async (req, res) => {
     res.json({ path: '/p/' + id });
   } catch {
     sendError(res, 502, '共有リンクを作れませんでした。');
+  }
+});
+
+// 報告の閲覧ページ（鍵付き）。REPORT_KEY 環境変数が未設定なら無効。
+app.get('/__reports', async (req, res) => {
+  const key = process.env.REPORT_KEY;
+  if (!key) return sendError(res, 404, '見つかりません。');
+  const cookieKey = /(?:^|;\s*)px-report-key=([^;]*)/.exec(req.headers.cookie || '');
+  const given = req.query.key || (cookieKey && decodeURIComponent(cookieKey[1])) || '';
+  const ok =
+    given.length === key.length &&
+    crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
+  if (!ok) {
+    return sendPage(res, 401, '報告', `
+      <div class="hub">
+        <div class="hub-header"><h1>報告</h1></div>
+        <form method="get" action="/__reports">
+          <input type="password" name="key" placeholder="鍵" autocomplete="current-password">
+          <button type="submit">開く</button>
+        </form>
+      </div>`);
+  }
+  res.set('set-cookie', `px-report-key=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+  try {
+    const reports = await listReports(100);
+    const items = reports
+      .map((r) => {
+        const when = r.createdAt
+          ? new Date(r.createdAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })
+          : '';
+        const ver = r.version === '/sw' ? 'SWベータ' : '現行';
+        const errs = r.errors.length
+          ? `<details><summary>エラー ${r.errors.length}件</summary><pre>${escapeHtml(r.errors.join('\n'))}</pre></details>`
+          : '';
+        return `<div class="report">
+          <div class="report-meta">${escapeHtml(when)} / ${ver}</div>
+          <a href="${escapeHtml(r.url)}" rel="noopener noreferrer">${escapeHtml(r.url)}</a>
+          ${errs}
+        </div>`;
+      })
+      .join('');
+    return sendPage(res, 200, '報告', `
+      <div class="hub">
+        <div class="hub-header"><h1>報告</h1></div>
+        <style>
+          .report { border-bottom: 1px solid #eee; padding: 14px 0; word-break: break-all; }
+          .report-meta { font-size: 12px; color: #888; margin-bottom: 4px; }
+          .report a { color: inherit; }
+          .report pre { white-space: pre-wrap; font-size: 12px; background: rgba(128,128,128,.08); padding: 10px; }
+        </style>
+        ${items || '<p>報告はまだない。</p>'}
+      </div>`);
+  } catch {
+    return sendError(res, 502, '報告を読めませんでした。');
   }
 });
 

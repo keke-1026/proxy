@@ -137,4 +137,32 @@ async function createReport(url, version, errors) {
   if (!res.ok) throw new Error(`firestore report failed: ${res.status}`);
 }
 
-module.exports = { createShare, getShare, createReport, SHARE_ID_RE };
+async function listReports(limit) {
+  const res = await fetch(`${FIRESTORE_BASE}:runQuery?key=${firebaseConfig.apiKey}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'reports' }],
+        orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+        limit: limit || 100,
+      },
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error(`firestore listReports failed: ${res.status}`);
+  const rows = await res.json();
+  return rows
+    .filter((row) => row.document)
+    .map((row) => {
+      const f = row.document.fields || {};
+      return {
+        url: (f.url || {}).stringValue || '',
+        version: (f.version || {}).stringValue || '',
+        createdAt: (f.createdAt || {}).timestampValue || '',
+        errors: (((f.errors || {}).arrayValue || {}).values || []).map((v) => v.stringValue || ''),
+      };
+    });
+}
+
+module.exports = { createShare, getShare, createReport, listReports, SHARE_ID_RE };
