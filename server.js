@@ -149,6 +149,9 @@ function sendPage(res, status, title, body) {
   h2 { font-size: 1.1rem; margin-top: 2.5rem; }
   .versions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
   .versions button { flex: 1 1 auto; }
+  .vermenu { position: fixed; right: 10px; bottom: 10px; text-align: right; }
+  .vermenu summary { display: inline-block; font-size: 12px; padding: 4px 8px; border: 1px solid #999; border-radius: 4px; background: #fff; color: #111; cursor: pointer; list-style: none; }
+  .vermenu a { display: block; font-size: 12px; padding: 4px 8px; background: #fff; color: #111; text-decoration: none; border: 1px solid #999; margin-top: 4px; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: .6rem; font-size: 1rem; }
   button { margin-top: .6rem; padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
   small, footer { opacity: .7; }
@@ -266,9 +269,10 @@ app.get('/__home', (req, res) => res.redirect('/'));
 // ホーム画面（現行 / ベータ版 / 旧バージョン共通。current が今いるバージョン）
 function renderHome(req, res, current) {
   const versions = [
-    { label: '現行', go: '/go' },
-    { label: 'ベータ版', go: '/beta/go', note: '互換性改良の実験用（WebSocket対応など）。壊れることもあります。' },
-    ...OLD_VERSIONS.map((v) => ({ label: v.label, go: v.prefix + '/go', note: v.note })),
+    { label: '現行', go: '/go', top: '/' },
+    { label: 'ベータ版', go: '/beta/go', top: '/beta/', note: '互換性改良の実験用（WebSocket対応など）。壊れることもあります。' },
+    { label: 'SWベータ', go: '/sw/go', top: '/sw/', note: 'Service Worker方式の実験用。HTTPS必須。' },
+    ...OLD_VERSIONS.map((v) => ({ label: v.label, go: v.prefix + '/go', top: v.prefix + '/', note: v.note })),
   ];
   const buttons = versions
     .map((v) => `<button type="button" data-go="${v.go}">${escapeHtml(v.label)}でアクセス</button>`)
@@ -277,6 +281,12 @@ function renderHome(req, res, current) {
     .filter((v) => v.note)
     .map((v) => `<p><small>${escapeHtml(v.label)}: ${escapeHtml(v.note)}</small></p>`)
     .join('\n  ');
+  const vermenu = versions
+    .map((v) => `<a href="${v.top}">${escapeHtml(v.label)}トップ</a>`)
+    .join('\n  ');
+  const swRegister = current.go === '/sw/go'
+    ? `<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' }).catch(function () {}); }</script>\n`
+    : '';
   sendPage(
     res,
     200,
@@ -290,13 +300,18 @@ function renderHome(req, res, current) {
   ${req.query.e ? '<p class="err">URLを解釈できませんでした。</p>' : ''}
 </form>
 ${notes}
+<details class="vermenu">
+  <summary>ver</summary>
+  ${vermenu}
+</details>
 <footer><p><a href="/logout">ログアウト</a><br>&copy; 2026 keke</p></footer>
-<script src="/__home.js"></script>`
+${swRegister}<script src="/__home.js"></script>`
   );
 }
 
 app.get('/', (req, res) => renderHome(req, res, { label: '現行', go: '/go' }));
 app.get('/beta/', (req, res) => renderHome(req, res, { label: 'ベータ版', go: '/beta/go' }));
+app.get('/sw/', (req, res) => renderHome(req, res, { label: 'SWベータ', go: '/sw/go' }));
 for (const v of OLD_VERSIONS) {
   app.get(v.prefix + '/', (req, res) => renderHome(req, res, { label: v.label, go: v.prefix + '/go' }));
 }
@@ -686,6 +701,13 @@ const beta = createProxyVersion(versionDeps, {
   features: { websocket: true, srcdoc: true, jsRewrite: true },
 });
 app.use('/beta', beta.router);
+const swBeta = createProxyVersion(versionDeps, {
+  prefix: '/sw',
+  shimFile: 'sw-shim.js',
+  swFile: 'sw.js',
+  features: { websocket: true, srcdoc: true, jsRewrite: true },
+});
+app.use('/sw', swBeta.router);
 for (const v of OLD_VERSIONS) {
   const inst = createProxyVersion(versionDeps, { prefix: v.prefix, shimFile: v.shimFile, features: v.features });
   app.use(v.prefix, inst.router);
@@ -730,9 +752,10 @@ const server = app.listen(PORT, () => {
   if (ALLOW_PRIVATE) console.log('[!] ALLOW_PRIVATE=1: プライベートIPへの接続が許可されています。公開環境では無効にしてください。');
 });
 
-// WebSocket はベータ版だけ中継する
+// WebSocket はベータ版とSWベータだけ中継する
 server.on('upgrade', (req, socket, head) => {
   if (req.url && req.url.startsWith('/beta/')) return beta.handleUpgrade(req, socket, head);
+  if (req.url && req.url.startsWith('/sw/')) return swBeta.handleUpgrade(req, socket, head);
   socket.destroy();
 });
 

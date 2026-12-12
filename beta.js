@@ -595,6 +595,19 @@ function createProxyVersion(deps, opts) {
     res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, no-cache' }).send(shimContent);
   });
 
+  if (opts.swFile) {
+    const swContent = fs.readFileSync(path.join(__dirname, opts.swFile));
+    router.get('/sw.js', (req, res) => {
+      res
+        .set({
+          'content-type': 'application/javascript; charset=utf-8',
+          'cache-control': 'private, no-cache',
+          'service-worker-allowed': prefix + '/',
+        })
+        .send(swContent);
+    });
+  }
+
   router.post('/__cookie', express.json({ limit: '8kb' }), (req, res) => {
     try {
       const { url, cookie } = req.body || {};

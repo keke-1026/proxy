@@ -331,6 +331,7 @@
     var VERSIONS = [
       { label: '現行', prefix: '' },
       { label: 'ベータ版', prefix: '/beta' },
+      { label: 'SWベータ', prefix: '/sw' },
       { label: 'v3.1', prefix: '/v3.1' },
     ];
     var CURRENT = '';
