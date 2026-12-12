@@ -131,6 +131,47 @@
     };
   });
 
+  // IndexedDB: 全サイトが同じオリジン扱いになるので、DB名に上流オリジンを付けて分離する
+  guard(function () {
+    if (!window.indexedDB || !window.IDBFactory) return;
+    var proto = IDBFactory.prototype;
+    var origOpen = proto.open;
+    var origDelete = proto.deleteDatabase;
+    var origDatabases = proto.databases;
+    function nsName(name) {
+      var up = upstream();
+      return (up ? up.origin : 'unknown') + '::' + name;
+    }
+    proto.open = function (name, version) {
+      return version === undefined ? origOpen.call(this, nsName(name)) : origOpen.call(this, nsName(name), version);
+    };
+    proto.deleteDatabase = function (name) {
+      return origDelete.call(this, nsName(name));
+    };
+    if (origDatabases) {
+      proto.databases = function () {
+        var up = upstream();
+        var prefix = (up ? up.origin : 'unknown') + '::';
+        return origDatabases.call(this).then(function (list) {
+          return list
+            .filter(function (db) { return db.name && db.name.indexOf(prefix) === 0; })
+            .map(function (db) { return { name: db.name.slice(prefix.length), version: db.version }; });
+        });
+      };
+    }
+  });
+
+  // BroadcastChannel: チャンネル名に上流オリジンを付けてサイト間の混線を防ぐ
+  guard(function () {
+    var OrigBC = window.BroadcastChannel;
+    if (!OrigBC) return;
+    window.BroadcastChannel = function (name) {
+      var up = upstream();
+      return new OrigBC((up ? up.origin : 'unknown') + '::' + name);
+    };
+    window.BroadcastChannel.prototype = OrigBC.prototype;
+  });
+
   // window.open / sendBeacon / EventSource
   guard(function () {
     var wo = window.open;

@@ -72,10 +72,23 @@ function createProxyVersion(deps, opts) {
 
   // JS コード内の「URLそのもの」の文字列リテラルだけを書き換える（部分文字列やテンプレート展開は触らない）
   function rewriteJs(code, base) {
-    return code.replace(/(['"`])(https?:\/\/[^'"`\s\\${}]+)\1/g, (m, q, u) => {
+    // 文字列全体が絶対URLのものと、dynamic import() の相対・絶対指定子をプロキシURLに直す
+    let out = code.replace(/(['"`])(https?:\/\/[^'"`\s\\${}]+)\1/g, (m, q, u) => {
       const p = proxify(u, base);
       return p === u ? m : q + p + q;
     });
+    out = out.replace(/\bimport\s*\(\s*(['"`])((?:https?:\/\/|\/|\.\.?\/)[^'"`\s\\${}]+)\1\s*\)/g, (m, q, u) => {
+      if (u.startsWith(prefix + '/p/')) return m;
+      const p = proxify(u, base);
+      return p === u ? m : `import(${q}${p}${q})`;
+    });
+    // 静的 import ... from '...' / export ... from '...' の相対・絶対指定子
+    out = out.replace(/\b(from\s*)(['"`])((?:https?:\/\/|\/|\.\.?\/)[^'"`\s\\${}]+)\2/g, (m, pre, q, u) => {
+      if (u.startsWith(prefix + '/p/')) return m;
+      const p = proxify(u, base);
+      return p === u ? m : `${pre}${q}${p}${q}`;
+    });
+    return out;
   }
 
   function rewriteSrcset(value, base, ctx) {
