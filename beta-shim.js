@@ -545,4 +545,49 @@
       return origEval.call(window, typeof code === 'string' ? rewriteJsUrls(code) : code);
     };
   });
+
+  // バージョン切替ボタン（表示中のページを同じURLのまま他バージョンで開く）
+  // 旧バージョンが増えたら VERSIONS に足す（各shim共通）。
+  guard(function () {
+    if (window.top !== window) return;
+    var VERSIONS = [
+      { label: '現行', prefix: '' },
+      { label: 'ベータ版', prefix: '/beta' },
+      { label: 'v3.1', prefix: '/v3.1' },
+    ];
+    var CURRENT = '/beta';
+    function build() {
+      var p = parseProxyPath(location.pathname);
+      if (!p || !document.body) return;
+      var host = document.createElement('div');
+      host.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:2147483647;';
+      var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+      var style = document.createElement('style');
+      style.textContent =
+        'button{font:12px sans-serif;padding:4px 8px;border:1px solid #999;border-radius:4px;background:#fff;color:#111;cursor:pointer}' +
+        '.menu{display:none;margin-bottom:4px}' +
+        '.menu a{display:block;font:12px sans-serif;padding:4px 8px;background:#fff;color:#111;text-decoration:none;border:1px solid #999}' +
+        '.menu a.cur{color:#999;pointer-events:none}';
+      root.appendChild(style);
+      var menu = document.createElement('div');
+      menu.className = 'menu';
+      VERSIONS.forEach(function (v) {
+        var a = document.createElement('a');
+        a.textContent = v.label;
+        if (v.prefix === CURRENT) a.className = 'cur';
+        else a.href = v.prefix + '/p/' + b64e(p.origin) + p.rest + location.search + location.hash;
+        menu.appendChild(a);
+      });
+      var btn = document.createElement('button');
+      btn.textContent = 'ver';
+      btn.addEventListener('click', function () {
+        menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+      });
+      root.appendChild(menu);
+      root.appendChild(btn);
+      document.body.appendChild(host);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build);
+    else build();
+  });
 })();

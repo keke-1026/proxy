@@ -147,6 +147,8 @@ function sendPage(res, status, title, body) {
   body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 12vh auto; padding: 0 1rem; line-height: 1.6; }
   h1 { font-size: 1.3rem; }
   h2 { font-size: 1.1rem; margin-top: 2.5rem; }
+  .versions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+  .versions button { flex: 1 1 auto; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: .6rem; font-size: 1rem; }
   button { margin-top: .6rem; padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
   small, footer { opacity: .7; }
@@ -262,12 +264,18 @@ app.get('/logout', (req, res) => {
 app.get('/__home', (req, res) => res.redirect('/'));
 
 app.get('/', (req, res) => {
-  const oldForms = OLD_VERSIONS.map((v) => `
-<form id="${v.id}" action="${v.prefix}/go" method="GET">
-  <input type="text" name="url" placeholder="${escapeHtml(v.label)}: example.com または検索ワード" required>
-  <button type="submit">${escapeHtml(v.label)}でアクセス</button>
-  ${v.note ? `<p><small>${escapeHtml(v.note)}</small></p>` : ''}
-</form>`).join('');
+  const versions = [
+    { label: '現行', go: '/go' },
+    { label: 'ベータ版', go: '/beta/go', note: '互換性改良の実験用（WebSocket対応など）。壊れることもあります。' },
+    ...OLD_VERSIONS.map((v) => ({ label: v.label, go: v.prefix + '/go', note: v.note })),
+  ];
+  const buttons = versions
+    .map((v) => `<button type="button" data-go="${v.go}">${escapeHtml(v.label)}でアクセス</button>`)
+    .join('\n    ');
+  const notes = versions
+    .filter((v) => v.note)
+    .map((v) => `<p><small>${escapeHtml(v.label)}: ${escapeHtml(v.note)}</small></p>`)
+    .join('\n  ');
   sendPage(
     res,
     200,
@@ -275,15 +283,12 @@ app.get('/', (req, res) => {
     `<h1>keke pro-xyz ${escapeHtml(VERSION)}</h1>
 <form id="f" action="/go" method="GET">
   <input type="text" name="url" placeholder="example.com または検索ワード" autofocus required>
-  <button type="submit">アクセス</button>
+  <div class="versions">
+    ${buttons}
+  </div>
   ${req.query.e ? '<p class="err">URLを解釈できませんでした。</p>' : ''}
 </form>
-<form id="fb" action="/beta/go" method="GET">
-  <input type="text" name="url" placeholder="ベータ版: example.com または検索ワード" required>
-  <button type="submit">ベータ版でアクセス</button>
-  <p><small>ベータ版は互換性改良の実験用（WebSocket対応など）。壊れることもあります。</small></p>
-</form>
-${OLD_VERSIONS.length ? `<h2>旧バージョン</h2>${oldForms}` : ''}
+${notes}
 <footer><p><a href="/logout">ログアウト</a><br>&copy; 2026 keke</p></footer>
 <script src="/__home.js"></script>`
   );
@@ -301,23 +306,27 @@ const HOME_JS = String.raw`(function () {
     }
     return v;
   }
-  function bind(id, go) {
-    var f = document.getElementById(id);
-    if (!f) return;
+  function go(path) {
+    var f = document.getElementById('f');
+    if (!f) return false;
+    try {
+      var v = normalize(f.elements.url.value);
+      if (!v) return false;
+      var u = new URL(v);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      location.href = path + '?u=' + btoa(u.href).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      return true;
+    } catch (err) { return false; }
+  }
+  var f = document.getElementById('f');
+  if (f) {
     f.addEventListener('submit', function (e) {
-      try {
-        var v = normalize(f.elements.url.value);
-        if (!v) return;
-        var u = new URL(v);
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
-        e.preventDefault();
-        location.href = go + '?u=' + btoa(u.href).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      } catch (err) { /* 失敗したら通常の送信 */ }
+      if (go('/go')) e.preventDefault();
     });
   }
-  bind('f', '/go');
-  bind('fb', '/beta/go');
-` + OLD_VERSIONS.map((v) => `  bind('${v.id}', '${v.prefix}/go');`).join('\n') + `
+  document.querySelectorAll('button[data-go]').forEach(function (b) {
+    b.addEventListener('click', function () { go(b.getAttribute('data-go')); });
+  });
 })();
 `;
 
