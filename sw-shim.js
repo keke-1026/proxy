@@ -9,7 +9,14 @@
   var rawFetch = window.fetch ? window.fetch.bind(window) : null;
   var pxErrors = [];
   window.addEventListener('error', function (e) {
-    if (pxErrors.length < 20) pxErrors.push(String((e && e.message) || e).slice(0, 500));
+    if (pxErrors.length >= 20) return;
+    if (e && e.message) { pxErrors.push(String(e.message).slice(0, 500)); return; }
+    var t = e && e.target;
+    if (t && t.tagName) {
+      var src = t.currentSrc || t.src || t.href || '';
+      var code = t.error && t.error.code ? ' mediaError=' + t.error.code : '';
+      pxErrors.push(('load error <' + t.tagName.toLowerCase() + '>' + code + ' ' + src).slice(0, 500));
+    }
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
     if (pxErrors.length < 20) pxErrors.push('unhandledrejection: ' + String(e && e.reason).slice(0, 480));
