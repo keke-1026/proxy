@@ -15,7 +15,7 @@ const { rewriteHtml, rewriteCss, proxify, isDirect } = require('./rewrite');
 const { encodeOrigin, decodeOrigin, toProxyPath, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
 const { createProxyVersion } = require('./beta');
-const { createShare, getShare, SHARE_ID_RE } = require('./share');
+const { createShare, getShare, createReport, SHARE_ID_RE } = require('./share');
 const upstream = require('./upstream');
 const { fixBrowserHeaders } = require('./headers');
 
@@ -841,7 +841,7 @@ function proxyRequest(req, res, proxyUrl) {
 
 // SWベータと旧バージョン (/sw, /v3.1 などの配下。安定版とは分離)
 const versionDeps = {
-  getSession, createSession, createShare, getShare,
+  getSession, createSession, createShare, getShare, createReport,
   sendError, describeError, agents, upstreamAgent: upstream.agentFor, ASSETS, DEBUG, uaFor, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
 };
 const swBeta = createProxyVersion(versionDeps, {
@@ -870,6 +870,18 @@ app.post('/__share', express.json({ limit: '4kb' }), async (req, res) => {
     res.json({ path: '/p/' + id });
   } catch {
     sendError(res, 502, '共有リンクを作れませんでした。');
+  }
+});
+
+// 非対応サイトの報告: POST /__report { url }
+app.post('/__report', express.json({ limit: '4kb' }), async (req, res) => {
+  try {
+    const u = new URL((req.body || {}).url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
+    await createReport(u.href, '');
+    res.json({ ok: true });
+  } catch {
+    sendError(res, 502, '報告を送れませんでした。');
   }
 });
 

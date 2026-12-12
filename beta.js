@@ -36,7 +36,7 @@ const isDirect = (mode) => mode === 'auto' || mode === 'direct';
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function createProxyVersion(deps, opts) {
-  const { getSession, createSession, createShare, getShare, sendError, describeError, agents, upstreamAgent, ASSETS, DEBUG, uaFor, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
+  const { getSession, createSession, createShare, getShare, createReport, sendError, describeError, agents, upstreamAgent, ASSETS, DEBUG, uaFor, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
   const prefix = opts.prefix;
   const features = Object.assign(
     { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false, cors: false },
@@ -668,6 +668,18 @@ function createProxyVersion(deps, opts) {
       res.json({ path: prefix + '/p/' + id });
     } catch {
       sendError(res, 502, '共有リンクを作れませんでした。');
+    }
+  });
+
+  // 非対応サイトの報告: POST <prefix>/__report { url }
+  router.post('/__report', express.json({ limit: '4kb' }), async (req, res) => {
+    try {
+      const u = new URL((req.body || {}).url);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
+      await createReport(u.href, prefix);
+      res.json({ ok: true });
+    } catch {
+      sendError(res, 502, '報告を送れませんでした。');
     }
   });
 

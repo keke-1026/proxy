@@ -355,14 +355,20 @@
       var p = parseProxyPath(location.pathname);
       if (!p || !document.body) return;
       var host = document.createElement('div');
-      host.style.cssText = 'position:fixed;right:0;bottom:18%;z-index:2147483647;';
+      var savedTop = null;
+      try {
+        var ls = (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage;
+        savedTop = parseFloat(ls.getItem('px-panel-top'));
+      } catch (e) {}
+      var initialTop = isFinite(savedTop) ? savedTop : Math.round(window.innerHeight * 0.62);
+      host.style.cssText = 'position:fixed;right:0;top:' + initialTop + 'px;z-index:2147483647;';
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       var style = document.createElement('style');
       style.textContent =
         ':host{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:300}' +
         '.wrap{display:flex;align-items:center;transform:translateX(calc(100% - 20px));transition:transform .25s ease}' +
         '.wrap.open{transform:translateX(0)}' +
-        '.handle{width:20px;height:64px;border:1px solid #ddd;border-right:none;border-radius:10px 0 0 10px;background:rgba(255,255,255,.92);color:#333;cursor:pointer;font-size:14px;padding:0;flex:none}' +
+        '.handle{touch-action:none;width:20px;height:64px;border:1px solid #ddd;border-right:none;border-radius:10px 0 0 10px;background:rgba(255,255,255,.92);color:#333;cursor:pointer;font-size:14px;padding:0;flex:none}' +
         '.panel{width:210px;background:rgba(255,255,255,.97);border:1px solid #ddd;border-right:none;border-radius:12px 0 0 12px;padding:16px 18px;color:#333;box-shadow:0 4px 16px rgba(0,0,0,.08)}' +
         '.title{font-size:14px;letter-spacing:2px;margin-bottom:12px}' +
         '.item{display:block;width:100%;text-align:left;background:none;border:none;color:inherit;font:inherit;font-size:14px;padding:7px 0;cursor:pointer;text-decoration:underline;opacity:.85}' +
@@ -380,9 +386,33 @@
       handle.className = 'handle';
       handle.textContent = '\u2039';
       handle.setAttribute('aria-label', 'メニューを開く');
-      handle.addEventListener('click', function () {
-        var open = wrap.classList.toggle('open');
-        handle.textContent = open ? '\u203a' : '\u2039';
+      // タップで開閉、上下ドラッグで移動（位置は保存）
+      var drag = null;
+      handle.addEventListener('pointerdown', function (e) {
+        drag = { startY: e.clientY, startTop: host.offsetTop, moved: false };
+        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      handle.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        var dy = e.clientY - drag.startY;
+        if (Math.abs(dy) > 6) drag.moved = true;
+        if (drag.moved) {
+          var top = Math.max(0, Math.min(window.innerHeight - 64, drag.startTop + dy));
+          host.style.top = top + 'px';
+        }
+      });
+      handle.addEventListener('pointerup', function () {
+        if (!drag) return;
+        if (drag.moved) {
+          try {
+            var ls2 = (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage;
+            ls2.setItem('px-panel-top', String(host.offsetTop));
+          } catch (err) {}
+        } else {
+          var open = wrap.classList.toggle('open');
+          handle.textContent = open ? '\u203a' : '\u2039';
+        }
+        drag = null;
       });
       var panel = document.createElement('div');
       panel.className = 'panel';
@@ -521,6 +551,34 @@
         location.reload();
       });
       panel.appendChild(uaBtn);
+      var reportLabel = document.createElement('div');
+      reportLabel.className = 'label';
+      reportLabel.textContent = '困ったとき';
+      panel.appendChild(reportLabel);
+      var reportBtn = document.createElement('button');
+      reportBtn.className = 'item';
+      reportBtn.textContent = 'このサイト非対応を報告';
+      reportBtn.addEventListener('click', function () {
+        var href = upstreamHref();
+        if (!href || !rawFetch) return;
+        reportBtn.disabled = true;
+        rawFetch(CURRENT + '/__report', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: href }),
+          credentials: 'same-origin',
+        })
+          .then(function (r) {
+            if (!r.ok) throw new Error('report failed');
+            reportBtn.textContent = '報告した。ありがとう';
+            setTimeout(function () {
+              reportBtn.textContent = 'このサイト非対応を報告';
+              reportBtn.disabled = false;
+            }, 3000);
+          })
+          .catch(function () { reportBtn.disabled = false; });
+      });
+      panel.appendChild(reportBtn);
       wrap.appendChild(handle);
       wrap.appendChild(panel);
       root.appendChild(wrap);

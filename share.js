@@ -115,4 +115,21 @@ async function getShare(id) {
   return url;
 }
 
-module.exports = { createShare, getShare, SHARE_ID_RE };
+// 「このサイト非対応」の報告。送信日時とURLを reports コレクションに入れる。
+async function createReport(url, version) {
+  const res = await fetch(`${FIRESTORE_BASE}/reports?key=${firebaseConfig.apiKey}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      fields: {
+        url: { stringValue: url },
+        version: { stringValue: version || '' },
+        createdAt: { timestampValue: new Date().toISOString() },
+      },
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error(`firestore report failed: ${res.status}`);
+}
+
+module.exports = { createShare, getShare, createReport, SHARE_ID_RE };
