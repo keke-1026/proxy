@@ -421,6 +421,32 @@
           .catch(function () { shareBtn.disabled = false; });
       });
       panel.appendChild(shareBtn);
+      var qrBtn = document.createElement('button');
+      qrBtn.className = 'item';
+      qrBtn.textContent = '共有リンクのQRコード';
+      var qrImg = document.createElement('img');
+      qrImg.style.cssText = 'display:none;width:160px;height:160px;margin:8px auto;background:#fff;border-radius:8px;';
+      qrBtn.addEventListener('click', function () {
+        var href = upstreamHref();
+        if (!href || !rawFetch) return;
+        qrBtn.disabled = true;
+        rawFetch(CURRENT + '/__share', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: href }),
+          credentials: 'same-origin',
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var link = location.origin + d.path;
+            qrImg.src = '/__qr?text=' + encodeURIComponent(link);
+            qrImg.style.display = 'block';
+            qrBtn.disabled = false;
+          })
+          .catch(function () { qrBtn.disabled = false; });
+      });
+      panel.appendChild(qrBtn);
+      panel.appendChild(qrImg);
       var home = document.createElement('button');
       home.className = 'item';
       home.textContent = 'ホームへ戻る';

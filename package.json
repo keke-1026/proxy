@@ -13,9 +13,10 @@
     "cheerio": "^1.2.0",
     "express": "^4.22.3",
     "express-rate-limit": "^8.7.1",
-    "tough-cookie": "^6.0.2",
-    "https-proxy-agent": "^7.0.6",
     "http-proxy-agent": "^7.0.2",
-    "socks-proxy-agent": "^8.0.5"
+    "https-proxy-agent": "^7.0.6",
+    "qrcode": "^1.5.4",
+    "socks-proxy-agent": "^8.0.5",
+    "tough-cookie": "^6.0.2"
   }
 }

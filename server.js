@@ -27,10 +27,9 @@ const gzip = promisify(zlib.gzip);
 const VERSION = 'v3.1.0';
 const PORT = process.env.PORT || 3000;
 
-// 'browser' を指定するとブラウザ本来のUser-Agentをそのまま使う
-const DESKTOP_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
-const FORCE_UA = process.env.USER_AGENT === 'browser' ? null : process.env.USER_AGENT || DESKTOP_UA;
+// User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
+// USER_AGENT 環境変数を指定したときだけ、その値に固定する。
+const FORCE_UA = process.env.USER_AGENT && process.env.USER_AGENT !== 'browser' ? process.env.USER_AGENT : null;
 
 // 外部ドメインの画像・JS・CSS の扱い
 //   auto   : ブラウザが直接取りに行き、失敗したらプロキシ経由で取り直す（既定。速く、サーバー負荷も小さい）
@@ -159,6 +158,17 @@ function sendPage(res, status, title, body) {
   .vermenu { margin-top: 10px; font-size: 14px; }
   .vermenu summary { cursor: pointer; opacity: 0.8; }
   .vermenu a { display: block; color: inherit; text-decoration: underline; padding: 4px 0 4px 16px; font-size: 14px; }
+  .history-area { max-width: 560px; margin-bottom: 60px; }
+  .history-head { display: flex; justify-content: space-between; align-items: center; }
+  .history-list { display: flex; flex-direction: column; }
+  .history-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eee; }
+  body.dark-mode .history-item { border-bottom: 1px solid #2a2a2a; }
+  .history-main { flex: 1; min-width: 0; cursor: pointer; background: none; border: none; color: inherit; text-align: left; padding: 0; }
+  .history-host { font-size: 15px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-url { font-size: 12px; opacity: 0.5; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-del { background: none; border: none; color: inherit; opacity: 0.4; cursor: pointer; padding: 2px; }
+  .history-del:hover { opacity: 0.9; }
+  .history-empty { font-size: 13px; opacity: 0.5; }
   .hub-footer { margin-top: auto; padding-top: 40px; border-top: 1px solid #eee; display: flex; gap: 40px; font-size: 14px; flex-wrap: wrap; }
   body.dark-mode .hub-footer { border-top: 1px solid #2a2a2a; }
   .footer-section { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 250px; }
@@ -228,6 +238,19 @@ app.use((req, res, next) => {
 
 app.get('/__home', (req, res) => res.redirect('/'));
 
+// 共有リンクのQRコード（SVG）。自ドメインのURLだけ生成する。
+app.get('/__qr', async (req, res) => {
+  const text = String(req.query.text || '');
+  const own = (req.protocol + '://' + req.headers.host + '/');
+  if (!text.startsWith(own) || text.length > 512) return sendError(res, 400, 'QRコードを作れませんでした。');
+  try {
+    const svg = await require('qrcode').toString(text, { type: 'svg', margin: 1, width: 180 });
+    res.set({ 'content-type': 'image/svg+xml', 'cache-control': 'private, max-age=86400' }).send(svg);
+  } catch {
+    sendError(res, 500, 'QRコードを作れませんでした。');
+  }
+});
+
 // ホーム画面（現行 / ベータ版 / 旧バージョン共通。current が今いるバージョン）
 function renderHome(req, res, current) {
   const versions = [
@@ -263,6 +286,26 @@ function renderHome(req, res, current) {
       ${vermenu}
   </details>
 </form>
+<div class="history-area">
+  <div class="history-head">
+    <h2>お気に入り</h2>
+  </div>
+  <div class="history-list" id="fav-list"></div>
+  <p class="history-empty" id="fav-empty">まだありません。このブラウザにだけ保存されます。</p>
+  <form id="fav-form" class="creation-area" style="margin: 18px 0 0;">
+    <div class="input-group">
+      <label class="input-label" for="fav-name">名前（省略可）</label>
+      <input type="text" id="fav-name" placeholder="YouTube">
+    </div>
+    <div class="input-group">
+      <label class="input-label" for="fav-url">URL</label>
+      <input type="text" id="fav-url" placeholder="youtube.com">
+    </div>
+    <div>
+      <button type="submit" class="join-btn">お気に入りに追加</button>
+    </div>
+  </form>
+</div>
 <div class="hub-footer">
   <div class="footer-section">
     <h2>使い方</h2>
@@ -340,6 +383,79 @@ const HOME_JS = String.raw`(function () {
     }
     return v;
   }
+
+  // お気に入り（localStorage）
+  function loadFavs() {
+    try {
+      var list = JSON.parse(localStorage.getItem('px-favorites') || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+  function saveFavs(list) {
+    try { localStorage.setItem('px-favorites', JSON.stringify(list)); } catch (e) {}
+  }
+  function renderFavs() {
+    var box = document.getElementById('fav-list');
+    var empty = document.getElementById('fav-empty');
+    if (!box) return;
+    box.textContent = '';
+    var list = loadFavs();
+    if (empty) empty.style.display = list.length ? 'none' : '';
+    list.forEach(function (fav, i) {
+      var item = document.createElement('div');
+      item.className = 'history-item';
+      var main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'history-main';
+      var name = document.createElement('span');
+      name.className = 'history-host';
+      name.textContent = fav.name || fav.url;
+      var url = document.createElement('span');
+      url.className = 'history-url';
+      url.textContent = fav.url;
+      main.appendChild(name);
+      main.appendChild(url);
+      main.addEventListener('click', function () { goTo(fav.go || '/go', fav.url); });
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'history-del';
+      del.setAttribute('aria-label', 'お気に入りから消す');
+      var icon = document.createElement('span');
+      icon.className = 'material-symbols-outlined';
+      icon.textContent = 'close';
+      del.appendChild(icon);
+      del.addEventListener('click', function () {
+        var next = loadFavs();
+        next.splice(i, 1);
+        saveFavs(next);
+        renderFavs();
+      });
+      item.appendChild(main);
+      item.appendChild(del);
+      box.appendChild(item);
+    });
+  }
+  var favForm = document.getElementById('fav-form');
+  if (favForm) {
+    favForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var nameInput = document.getElementById('fav-name');
+      var urlInput = document.getElementById('fav-url');
+      var v = normalize(urlInput.value);
+      if (!v) { urlInput.focus(); return; }
+      var u;
+      try { u = new URL(v); } catch (err) { urlInput.focus(); return; }
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+      var f = document.getElementById('f');
+      var list = loadFavs().filter(function (fav) { return fav.url !== u.href; });
+      list.push({ name: nameInput.value.trim() || u.host, url: u.href, go: f ? (f.getAttribute('action') || '/go') : '/go' });
+      saveFavs(list);
+      nameInput.value = '';
+      urlInput.value = '';
+      renderFavs();
+    });
+  }
+  renderFavs();
 
   function goTo(path, url) {
     location.href = path + '?u=' + btoa(url).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
