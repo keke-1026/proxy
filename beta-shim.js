@@ -525,26 +525,6 @@
     });
   });
 
-  // Function / eval のコード文字列内のURL書き換え（ベータ版のみ。直接evalは追えない）
-  guard(function () {
-    function rewriteJsUrls(code) {
-      return String(code).replace(/(['"`])(https?:\/\/[^'"`\s\\${}]+)\1/g, function (m, q, u) {
-        var p = toProxy(u);
-        return p === u ? m : q + p + q;
-      });
-    }
-    var OrigFunction = window.Function;
-    window.Function = function () {
-      var args = Array.prototype.slice.call(arguments);
-      if (args.length) args[args.length - 1] = rewriteJsUrls(args[args.length - 1]);
-      return OrigFunction.apply(null, args);
-    };
-    window.Function.prototype = OrigFunction.prototype;
-    var origEval = window.eval;
-    window.eval = function (code) {
-      return origEval.call(window, typeof code === 'string' ? rewriteJsUrls(code) : code);
-    };
-  });
 
   // 共有リンク発行ボタン（押すと短縮URLを作ってコピーする）
   guard(function () {

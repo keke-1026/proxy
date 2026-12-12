@@ -67,12 +67,8 @@ self.addEventListener('fetch', (event) => {
         redirect: 'follow',
       };
       if (req.method !== 'GET' && req.method !== 'HEAD') {
-        try {
-          init.body = req.clone().body;
-          init.duplex = 'half';
-        } catch {
-          init.body = await req.clone().arrayBuffer();
-        }
+        // ストリーム本文はブラウザによって失敗するので arrayBuffer で渡す
+        init.body = await req.clone().arrayBuffer();
       }
       return fetch(proxied, init);
     })()
