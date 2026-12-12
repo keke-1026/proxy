@@ -311,7 +311,7 @@ const HOME_JS = String.raw`(function () {
     if (!f) return false;
     try {
       var v = normalize(f.elements.url.value);
-      if (!v) return false;
+      if (!v) { f.elements.url.focus(); return false; }
       var u = new URL(v);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
       location.href = path + '?u=' + btoa(u.href).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -331,7 +331,7 @@ const HOME_JS = String.raw`(function () {
 `;
 
 app.get('/__home.js', (req, res) => {
-  res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, max-age=300' }).send(HOME_JS);
+  res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, no-cache' }).send(HOME_JS);
 });
 
 // URL入力 → /p/<base64(オリジン)>/... へ。
@@ -371,7 +371,7 @@ app.post('/__log', express.json({ limit: '4kb' }), (req, res) => {
 });
 
 app.get('/__shim.js', (req, res) => {
-  res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, max-age=300' }).send(SHIM);
+  res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, no-cache' }).send(SHIM);
 });
 
 // ページ内JSが document.cookie に書いた内容を、サーバー側のCookieジャーへ同期

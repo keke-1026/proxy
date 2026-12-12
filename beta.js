@@ -592,7 +592,7 @@ function createProxyVersion(deps, opts) {
   });
 
   router.get('/__shim.js', (req, res) => {
-    res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, max-age=300' }).send(shimContent);
+    res.set({ 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'private, no-cache' }).send(shimContent);
   });
 
   router.post('/__cookie', express.json({ limit: '8kb' }), (req, res) => {
