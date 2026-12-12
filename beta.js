@@ -20,6 +20,7 @@ const { promisify } = require('util');
 const { pipeline } = require('stream');
 const { encodeOrigin, decodeOrigin, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup } = require('./ssrf');
+const { isLocalHostname } = require('./upstream');
 
 const gzip = promisify(zlib.gzip);
 
@@ -34,7 +35,7 @@ const isDirect = (mode) => mode === 'auto' || mode === 'direct';
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function createProxyVersion(deps, opts) {
-  const { getSession, createSession, createShare, getShare, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
+  const { getSession, createSession, createShare, getShare, sendError, describeError, agents, upstreamAgent, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
   const prefix = opts.prefix;
   const features = Object.assign(
     { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false, cors: false },
@@ -470,6 +471,10 @@ function createProxyVersion(deps, opts) {
     }
 
     const isHttps = target.protocol === 'https:';
+    const upAgent = upstreamAgent ? upstreamAgent(opts.versionName, target.protocol) : undefined;
+    if (upAgent && isLocalHostname(hostname)) {
+      return sendError(res, 403, 'このアドレスには接続できません。');
+    }
     const upReq = (isHttps ? https : http).request({
       protocol: target.protocol,
       hostname,
@@ -477,8 +482,8 @@ function createProxyVersion(deps, opts) {
       method: req.method,
       path: target.pathname + target.search,
       headers: buildHeaders(req, target, req.sess),
-      agent: agents[target.protocol],
-      lookup: safeLookup,
+      agent: upAgent || agents[target.protocol],
+      lookup: upAgent ? undefined : safeLookup,
     });
 
     upReq.setTimeout(UPSTREAM_TIMEOUT_MS, () => {
@@ -527,6 +532,8 @@ function createProxyVersion(deps, opts) {
     headers.upgrade = 'websocket';
 
     const isHttps = target.protocol === 'https:';
+    const upAgent = upstreamAgent ? upstreamAgent(opts.versionName, target.protocol) : undefined;
+    if (upAgent && isLocalHostname(hostname)) return fail(403, 'Forbidden');
     const upReq = (isHttps ? https : http).request({
       protocol: target.protocol,
       hostname,
@@ -534,8 +541,8 @@ function createProxyVersion(deps, opts) {
       method: 'GET',
       path: target.pathname + target.search,
       headers,
-      agent: false,
-      lookup: safeLookup,
+      agent: upAgent || false,
+      lookup: upAgent ? undefined : safeLookup,
     });
 
     upReq.setTimeout(UPSTREAM_TIMEOUT_MS, () => upReq.destroy());

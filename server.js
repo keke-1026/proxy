@@ -16,6 +16,7 @@ const { encodeOrigin, decodeOrigin, toProxyPath, decodeBase64Text } = require('.
 const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
 const { createProxyVersion } = require('./beta');
 const { createShare, getShare, SHARE_ID_RE } = require('./share');
+const upstream = require('./upstream');
 
 const gzip = promisify(zlib.gzip);
 
@@ -597,6 +598,10 @@ function proxyRequest(req, res, proxyUrl) {
   }
 
   const isHttps = target.protocol === 'https:';
+  const upAgent = upstream.agentFor('stable', target.protocol);
+  if (upAgent && upstream.isLocalHostname(hostname)) {
+    return sendError(res, 403, 'このアドレスには接続できません。');
+  }
   const upReq = (isHttps ? https : http).request({
     protocol: target.protocol,
     hostname,
@@ -604,8 +609,8 @@ function proxyRequest(req, res, proxyUrl) {
     method: req.method,
     path: target.pathname + target.search,
     headers: buildRequestHeaders(req, target, req.sess),
-    agent: agents[target.protocol],
-    lookup: safeLookup,
+    agent: upAgent || agents[target.protocol],
+    lookup: upAgent ? undefined : safeLookup,
   });
 
   upReq.setTimeout(UPSTREAM_TIMEOUT_MS, () => {
@@ -630,23 +635,25 @@ function proxyRequest(req, res, proxyUrl) {
 // ベータ版と旧バージョン (/beta, /v3.1 などの配下。安定版とは分離)
 const versionDeps = {
   getSession, createSession, createShare, getShare,
-  sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
+  sendError, describeError, agents, upstreamAgent: upstream.agentFor, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
 };
 const beta = createProxyVersion(versionDeps, {
   prefix: '/beta',
+  versionName: 'beta',
   shimFile: 'beta-shim.js',
   features: { websocket: true, srcdoc: true, jsRewrite: true },
 });
 app.use('/beta', beta.router);
 const swBeta = createProxyVersion(versionDeps, {
   prefix: '/sw',
+  versionName: 'sw',
   shimFile: 'sw-shim.js',
   swFile: 'sw.js',
   features: { websocket: true, srcdoc: true, jsRewrite: true, cors: true },
 });
 app.use('/sw', swBeta.router);
 for (const v of OLD_VERSIONS) {
-  const inst = createProxyVersion(versionDeps, { prefix: v.prefix, shimFile: v.shimFile, features: v.features });
+  const inst = createProxyVersion(versionDeps, { prefix: v.prefix, versionName: v.label, shimFile: v.shimFile, features: v.features });
   app.use(v.prefix, inst.router);
 }
 
@@ -703,6 +710,9 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 
 const server = app.listen(PORT, () => {
   console.log(`keke pro-xyz ${VERSION} => http://localhost:${PORT}`);
+  if (upstream.enabled) {
+    console.log(`上流プロキシ: ${upstream.label} (対象バージョン: ${upstream.versions.join(', ')})`);
+  }
   console.log(`外部ドメインの部品(画像/JS/CSS): ${ASSETS}`);
   if (ALLOW_PRIVATE) console.log('[!] ALLOW_PRIVATE=1: プライベートIPへの接続が許可されています。公開環境では無効にしてください。');
 });
