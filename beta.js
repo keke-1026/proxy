@@ -436,6 +436,7 @@ function createProxyVersion(deps, opts) {
         sess[stateKey] = { origin: target.origin };
         // ルート直下に漏れたAPI通信のフォールバック（server.js）でも使えるようにする
         sess.lastUpstream = { origin: target.origin };
+        sess.lastVersion = prefix;
       }
       sendRewritten({ req, res, upRes, out, kind, target, sess }).catch((err) => {
         const [code, msg] = describeError(err);

@@ -566,6 +566,7 @@ function onUpstreamResponse(req, res, upRes, target, sess) {
     const dest = req.headers['sec-fetch-dest'];
     if (kind === 'html' && (!dest || dest === 'document')) {
       sess.lastUpstream = { origin: target.origin };
+      sess.lastVersion = '';
     }
     sendRewritten({ req, res, upRes, out, kind, target, sess }).catch((err) => {
       const [code, msg] = describeError(err);
@@ -690,7 +691,7 @@ app.use((req, res) => {
   const up = page ? { origin: page.origin } : req.sess && req.sess.lastUpstream;
   if (!up) return sendError(res, 404, 'ページが見つかりません。');
 
-  const proxyUrl = `/p/${encodeOrigin(up.origin)}${req.originalUrl}`;
+  const proxyUrl = `${(req.sess && req.sess.lastVersion) || ''}/p/${encodeOrigin(up.origin)}${req.originalUrl}`;
   // ページ遷移はアドレスバーと相対URLの基準を正しくするためリダイレクト。
   // 画像やAPIなどの部品は、往復を増やさないようその場で中継する。
   if (isNavigation(req)) return res.redirect(307, proxyUrl);
