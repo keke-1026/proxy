@@ -692,7 +692,7 @@
       label.className = 'label';
       label.textContent = 'このページを別のバージョンで開く';
       panel.appendChild(label);
-      [['現行', ''], ['SWベータ', '/sw'], ['v3.1', '/v3.1']].forEach(function (v) {
+      [['現行', ''], ['SWベータ', '/sw']].forEach(function (v) {
         var b = document.createElement('button');
         b.className = 'item';
         b.textContent = v[0] + (v[1] === CURRENT ? '（今ここ）' : '');

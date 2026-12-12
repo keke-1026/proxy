@@ -44,16 +44,8 @@ const DEBUG = process.env.DEBUG_LOG === '1';
 
 // 旧バージョン（ホーム画面の下に残していく。新しい順に並べる）
 // ベータ版が安定版に昇格したら、旧安定版をここに追加して凍結する。
-const OLD_VERSIONS = [
-  {
-    id: 'fv31',
-    label: 'v3.1',
-    prefix: '/v3.1',
-    shimFile: 'versions/v3.1-shim.js',
-    features: { legacyPath: true },
-    note: 'ベータ版の前の安定版',
-  },
-];
+// v3.1 は 2026-12-12 に正式削除した。
+const OLD_VERSIONS = [];
 
 const MAX_REWRITE_BYTES = Number(process.env.MAX_REWRITE_BYTES) || 15 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS) || 30000;
@@ -284,6 +276,7 @@ function renderHome(req, res, current) {
     <h2>更新履歴</h2>
     <div class="footer-text">
       <ul>
+        <li>2026-12-12 旧バージョン v3.1 を削除。現行とSWベータの2本に</li>
         <li>2026-12-12 ホームを刷新。ダークモードを追加</li>
         <li>2026-12-12 固定IP経由の通信に対応。YouTubeの検索・再生が可能に</li>
         <li>2026-12-12 SWベータ（Service Worker方式）を追加。ベータ版はSWに統合</li>
@@ -732,6 +725,10 @@ const swBeta = createProxyVersion(versionDeps, {
   features: { websocket: true, srcdoc: true, jsRewrite: true, cors: true },
 });
 app.use('/sw', swBeta.router);
+// 削除した v3.1 のURLは現行版へ寄せる（共有リンクを生かすため）
+app.use('/v3.1', (req, res) => {
+  res.redirect(307, req.originalUrl.slice('/v3.1'.length) || '/');
+});
 for (const v of OLD_VERSIONS) {
   const inst = createProxyVersion(versionDeps, { prefix: v.prefix, versionName: v.label, shimFile: v.shimFile, features: v.features });
   app.use(v.prefix, inst.router);
