@@ -167,17 +167,6 @@ function sendPage(res, status, title, body) {
   .vermenu { margin-top: 10px; font-size: 14px; }
   .vermenu summary { cursor: pointer; opacity: 0.8; }
   .vermenu a { display: block; color: inherit; text-decoration: underline; padding: 4px 0 4px 16px; font-size: 14px; }
-  .history-area { max-width: 560px; margin-bottom: 60px; }
-  .history-head { display: flex; justify-content: space-between; align-items: center; }
-  .history-list { display: flex; flex-direction: column; }
-  .history-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eee; }
-  body.dark-mode .history-item { border-bottom: 1px solid #2a2a2a; }
-  .history-main { flex: 1; min-width: 0; cursor: pointer; background: none; border: none; color: inherit; text-align: left; padding: 0; }
-  .history-host { font-size: 15px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .history-url { font-size: 12px; opacity: 0.5; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .history-del { background: none; border: none; color: inherit; opacity: 0.4; cursor: pointer; padding: 2px; }
-  .history-del:hover { opacity: 0.9; }
-  .history-empty { font-size: 13px; opacity: 0.5; }
   .hub-footer { margin-top: auto; padding-top: 40px; border-top: 1px solid #eee; display: flex; gap: 40px; font-size: 14px; flex-wrap: wrap; }
   body.dark-mode .hub-footer { border-top: 1px solid #2a2a2a; }
   .footer-section { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 250px; }
@@ -282,14 +271,6 @@ function renderHome(req, res, current) {
       ${vermenu}
   </details>
 </form>
-<div class="history-area">
-  <div class="history-head">
-    <h2>履歴</h2>
-    <button type="button" class="join-btn" id="history-clear">すべて消す</button>
-  </div>
-  <div class="history-list" id="history-list"></div>
-  <p class="history-empty" id="history-empty">まだ履歴はありません。このブラウザにだけ保存されます。</p>
-</div>
 <div class="hub-footer">
   <div class="footer-section">
     <h2>使い方</h2>
@@ -303,7 +284,7 @@ function renderHome(req, res, current) {
     <h2>更新履歴</h2>
     <div class="footer-text">
       <ul>
-        <li>2026-12-12 ホームを刷新。履歴とダークモードを追加</li>
+        <li>2026-12-12 ホームを刷新。ダークモードを追加</li>
         <li>2026-12-12 固定IP経由の通信に対応。YouTubeの検索・再生が可能に</li>
         <li>2026-12-12 SWベータ（Service Worker方式）を追加。ベータ版はSWに統合</li>
         <li>2026-12-12 共有リンク（短縮URL）を追加。ログイン画面を廃止</li>
@@ -350,6 +331,8 @@ const HOME_JS = String.raw`(function () {
     });
   }
 
+  try { localStorage.removeItem('px-history'); } catch (e) {}
+
   // SWベータのトップではService Workerを登録しておく
   if (location.pathname.indexOf('/sw/') === 0 && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' }).catch(function () {});
@@ -365,73 +348,7 @@ const HOME_JS = String.raw`(function () {
     return v;
   }
 
-  // 履歴（localStorage）
-  function loadHistory() {
-    try {
-      var list = JSON.parse(localStorage.getItem('px-history') || '[]');
-      return Array.isArray(list) ? list : [];
-    } catch (e) { return []; }
-  }
-  function saveHistory(list) {
-    try { localStorage.setItem('px-history', JSON.stringify(list.slice(0, 30))); } catch (e) {}
-  }
-  function addHistory(url, goPath) {
-    var list = loadHistory().filter(function (h) { return h.url !== url; });
-    list.unshift({ url: url, go: goPath, ts: Date.now() });
-    saveHistory(list);
-  }
-  function renderHistory() {
-    var box = document.getElementById('history-list');
-    var empty = document.getElementById('history-empty');
-    if (!box) return;
-    box.textContent = '';
-    var list = loadHistory();
-    if (empty) empty.style.display = list.length ? 'none' : '';
-    list.forEach(function (h, i) {
-      var item = document.createElement('div');
-      item.className = 'history-item';
-      var main = document.createElement('button');
-      main.type = 'button';
-      main.className = 'history-main';
-      var host = document.createElement('span');
-      host.className = 'history-host';
-      try { host.textContent = new URL(h.url).host; } catch (e) { host.textContent = h.url; }
-      var url = document.createElement('span');
-      url.className = 'history-url';
-      url.textContent = h.url;
-      main.appendChild(host);
-      main.appendChild(url);
-      main.addEventListener('click', function () { goTo(h.go || '/go', h.url); });
-      var del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'history-del';
-      del.setAttribute('aria-label', '履歴から消す');
-      var icon = document.createElement('span');
-      icon.className = 'material-symbols-outlined';
-      icon.textContent = 'close';
-      del.appendChild(icon);
-      del.addEventListener('click', function () {
-        var next = loadHistory();
-        next.splice(i, 1);
-        saveHistory(next);
-        renderHistory();
-      });
-      item.appendChild(main);
-      item.appendChild(del);
-      box.appendChild(item);
-    });
-  }
-  var clearBtn = document.getElementById('history-clear');
-  if (clearBtn) {
-    clearBtn.addEventListener('click', function () {
-      saveHistory([]);
-      renderHistory();
-    });
-  }
-  renderHistory();
-
   function goTo(path, url) {
-    addHistory(url, path);
     location.href = path + '?u=' + btoa(url).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
   function go(path) {
