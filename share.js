@@ -28,8 +28,49 @@ function nanoid(size = 21) {
 }
 
 const cache = new Map();
+const byUrl = new Map(); // url + version -> id（同じURLは同じ共有リンクにする）
+
+async function findShare(url, version) {
+  const key = (version || '') + '\n' + url;
+  if (byUrl.has(key)) return byUrl.get(key);
+  const res = await fetch(`${FIRESTORE_BASE}:runQuery?key=${firebaseConfig.apiKey}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'shares' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'url' },
+            op: 'EQUAL',
+            value: { stringValue: url },
+          },
+        },
+        limit: 10,
+      },
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) return null; // 検索に失敗したら新規作成に回す
+  const rows = await res.json();
+  for (const row of rows || []) {
+    const doc = row && row.document;
+    if (!doc || !doc.name) continue;
+    const v = doc.fields && doc.fields.version && doc.fields.version.stringValue;
+    if ((v || '') !== (version || '')) continue;
+    const id = doc.name.split('/').pop();
+    if (SHARE_ID_RE.test(id)) {
+      byUrl.set(key, id);
+      cache.set(id, url);
+      return id;
+    }
+  }
+  return null;
+}
 
 async function createShare(url, version) {
+  const existing = await findShare(url, version).catch(() => null);
+  if (existing) return existing;
   for (let attempt = 0; attempt < 3; attempt++) {
     const id = nanoid();
     const res = await fetch(
@@ -50,6 +91,7 @@ async function createShare(url, version) {
     if (res.status === 409) continue; // ID衝突。作り直す
     if (!res.ok) throw new Error(`firestore create failed: ${res.status}`);
     cache.set(id, url);
+    byUrl.set((version || '') + '\n' + url, id);
     return id;
   }
   throw new Error('firestore create failed: id collision');
