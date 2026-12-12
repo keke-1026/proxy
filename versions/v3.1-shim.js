@@ -326,16 +326,9 @@
     });
   });
 
-  // バージョン切替ボタン（表示中のページを同じURLのまま他バージョンで開く）
-  // 旧バージョンが増えたら VERSIONS に足す（各shim共通）。
+  // 共有リンク発行ボタン（押すと短縮URLを作ってコピーする）
   guard(function () {
     if (window.top !== window) return;
-    var VERSIONS = [
-      { label: '現行', prefix: '' },
-      { label: 'ベータ版', prefix: '/beta' },
-      { label: 'SWベータ', prefix: '/sw' },
-      { label: 'v3.1', prefix: '/v3.1' },
-    ];
     var CURRENT = '/v3.1';
     function build() {
       var p = parseProxyPath(location.pathname);
@@ -345,30 +338,39 @@
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       var style = document.createElement('style');
       style.textContent =
-        'button{font:12px sans-serif;padding:4px 8px;border:1px solid #999;border-radius:4px;background:#fff;color:#111;cursor:pointer}' +
-        '.menu{display:none;margin-bottom:4px}' +
-        '.menu a{display:block;font:12px sans-serif;padding:4px 8px;background:#fff;color:#111;text-decoration:none;border:1px solid #999}' +
-        '.menu a.cur{color:#999;pointer-events:none}';
+        'button{font:12px sans-serif;padding:4px 8px;border:1px solid #999;border-radius:4px;background:#fff;color:#111;cursor:pointer}';
       root.appendChild(style);
-      var menu = document.createElement('div');
-      menu.className = 'menu';
-      VERSIONS.forEach(function (v) {
-        var a = document.createElement('a');
-        a.textContent = v.label;
-        if (v.prefix === CURRENT) a.className = 'cur';
-        else a.href = v.prefix + '/p/' + b64e(p.origin) + p.rest + location.search + location.hash;
-        menu.appendChild(a);
-        var top = document.createElement('a');
-        top.textContent = v.label + 'トップ';
-        top.href = v.prefix + '/';
-        menu.appendChild(top);
-      });
       var btn = document.createElement('button');
-      btn.textContent = 'ver';
+      btn.textContent = '共有';
       btn.addEventListener('click', function () {
-        menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+        var href = upstreamHref();
+        if (!href || !rawFetch) return;
+        btn.disabled = true;
+        rawFetch(CURRENT + '/__share', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: href }),
+          credentials: 'same-origin',
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var link = location.origin + d.path;
+            function done() {
+              btn.textContent = 'コピーした';
+              setTimeout(function () { btn.textContent = '共有'; btn.disabled = false; }, 2000);
+            }
+            function fallback() {
+              window.prompt('共有リンク', link);
+              btn.disabled = false;
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(link).then(done, fallback);
+            } else {
+              fallback();
+            }
+          })
+          .catch(function () { btn.disabled = false; });
       });
-      root.appendChild(menu);
       root.appendChild(btn);
       document.body.appendChild(host);
     }

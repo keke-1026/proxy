@@ -1,7 +1,6 @@
 'use strict';
 
 const express = require('express');
-const rateLimit = require('express-rate-limit');
 const { CookieJar } = require('tough-cookie');
 const http = require('http');
 const https = require('https');
@@ -16,6 +15,7 @@ const { rewriteHtml, rewriteCss, proxify, isDirect } = require('./rewrite');
 const { encodeOrigin, decodeOrigin, toProxyPath, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
 const { createProxyVersion } = require('./beta');
+const { createShare, getShare, SHARE_ID_RE } = require('./share');
 
 const gzip = promisify(zlib.gzip);
 
@@ -24,10 +24,6 @@ const gzip = promisify(zlib.gzip);
 // ==========================================
 const VERSION = 'v3.1.0';
 const PORT = process.env.PORT || 3000;
-
-// ログインパスワード。未設定なら起動ごとにランダム生成してログに出す（オープンプロキシ防止）
-const PASSWORD_GENERATED = !process.env.PROXY_PASSWORD;
-const PASSWORD = process.env.PROXY_PASSWORD || crypto.randomBytes(9).toString('base64url');
 
 // 'browser' を指定するとブラウザ本来のUser-Agentをそのまま使う
 const DESKTOP_UA =
@@ -69,7 +65,7 @@ const agents = {
 };
 
 // ==========================================
-// セッション（ログイン状態 + 上流サイトごとのCookie）
+// セッション（上流サイトごとのCookie。ログインはなく、初回アクセスで自動発行）
 // ==========================================
 const sessions = new Map();
 
@@ -114,14 +110,8 @@ setInterval(() => {
   for (const [id, s] of sessions) if (now - s.last > SESSION_TTL_MS) sessions.delete(id);
 }, 10 * 60 * 1000).unref();
 
-function checkPassword(input) {
-  const a = crypto.createHash('sha256').update(String(input)).digest();
-  const b = crypto.createHash('sha256').update(PASSWORD).digest();
-  return crypto.timingSafeEqual(a, b);
-}
-
 // ==========================================
-// 画面（ホーム / ログイン / エラー）
+// 画面（ホーム / エラー）
 // ==========================================
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -149,7 +139,7 @@ function sendPage(res, status, title, body) {
   h2 { font-size: 1.1rem; margin-top: 2.5rem; }
   .versions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
   .versions button { flex: 1 1 auto; }
-  .vermenu { position: fixed; right: 10px; bottom: 10px; text-align: right; }
+  .vermenu { margin-top: 1.5rem; }
   .vermenu summary { display: inline-block; font-size: 12px; padding: 4px 8px; border: 1px solid #999; border-radius: 4px; background: #fff; color: #111; cursor: pointer; list-style: none; }
   .vermenu a { display: block; font-size: 12px; padding: 4px 8px; background: #fff; color: #111; text-decoration: none; border: 1px solid #999; margin-top: 4px; }
   input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: .6rem; font-size: 1rem; }
@@ -197,71 +187,22 @@ const SHIM = fs.readFileSync(path.join(__dirname, 'shim.js'));
 
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
-// ---- ログイン ----
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  // 失敗(パスワード違い)だけを数える。リダイレクトは常に 3xx なのでステータスでは判定できない
-  skipSuccessfulRequests: true,
-  requestWasSuccessful: (req, res) => res.locals.loginOk === true,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  handler: (req, res) => sendError(res, 429, '試行回数が多すぎます。しばらくしてからやり直してください。'),
-});
-
-const safeNext = (n) => (typeof n === 'string' && /^\/(?![\\/])/.test(n) ? n : '/');
-
-app.get('/login', (req, res) => {
-  if (getSession(req)) return res.redirect(safeNext(req.query.next));
-  sendPage(
-    res,
-    200,
-    'ログイン',
-    `<h1>keke pro-xyz</h1>
-<form method="POST" action="/login">
-  <input type="hidden" name="next" value="${escapeHtml(safeNext(req.query.next))}">
-  <input type="password" name="password" placeholder="パスワード" autofocus required>
-  <button type="submit">ログイン</button>
-  ${req.query.e ? '<p class="err">パスワードが違います。</p>' : ''}
-</form>`
-  );
-});
-
-app.post('/login', loginLimiter, express.urlencoded({ extended: false, limit: '4kb' }), (req, res) => {
-  const next = safeNext(req.body && req.body.next);
-  if (!req.body || !checkPassword(req.body.password || '')) {
-    return res.redirect('/login?e=1&next=' + encodeURIComponent(next));
-  }
-  res.locals.loginOk = true;
-  const { id } = createSession();
-  res.cookie('__psid', id, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: req.secure,
-    maxAge: SESSION_TTL_MS,
-    path: '/',
-  });
-  res.redirect(next);
-});
-
-// ---- 認証ゲート（以降はログイン必須） ----
+// ---- セッション自動発行（ログインなし） ----
 app.use((req, res, next) => {
-  const s = getSession(req);
-  if (s) {
-    req.sess = s;
-    return next();
+  let sess = getSession(req);
+  if (!sess) {
+    const created = createSession();
+    sess = created.sess;
+    res.cookie('__psid', created.id, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: req.secure,
+      maxAge: SESSION_TTL_MS,
+      path: '/',
+    });
   }
-  if (req.method === 'GET' && (req.headers.accept || '').includes('text/html')) {
-    return res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
-  }
-  res.status(401).type('text').send('Unauthorized');
-});
-
-app.get('/logout', (req, res) => {
-  const id = readCookie(req.headers.cookie, '__psid');
-  if (id) sessions.delete(id);
-  res.clearCookie('__psid', { path: '/' });
-  res.redirect('/login');
+  req.sess = sess;
+  next();
 });
 
 app.get('/__home', (req, res) => res.redirect('/'));
@@ -274,15 +215,10 @@ function renderHome(req, res, current) {
     { label: 'SWベータ', go: '/sw/go', top: '/sw/', note: 'Service Worker方式の実験用。HTTPS必須。' },
     ...OLD_VERSIONS.map((v) => ({ label: v.label, go: v.prefix + '/go', top: v.prefix + '/', note: v.note })),
   ];
-  const buttons = versions
-    .map((v) => `<button type="button" data-go="${v.go}">${escapeHtml(v.label)}でアクセス</button>`)
-    .join('\n    ');
-  const notes = versions
-    .filter((v) => v.note)
-    .map((v) => `<p><small>${escapeHtml(v.label)}: ${escapeHtml(v.note)}</small></p>`)
-    .join('\n  ');
+  const cur = versions.find((v) => v.go === current.go) || versions[0];
   const vermenu = versions
-    .map((v) => `<a href="${v.top}">${escapeHtml(v.label)}トップ</a>`)
+    .filter((v) => v.go !== current.go)
+    .map((v) => `<a href="${v.top}">${escapeHtml(v.label)}</a>`)
     .join('\n  ');
   const swRegister = current.go === '/sw/go'
     ? `<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' }).catch(function () {}); }</script>\n`
@@ -295,16 +231,16 @@ function renderHome(req, res, current) {
 <form id="f" action="${current.go}" method="GET">
   <input type="text" name="url" placeholder="example.com または検索ワード" autofocus required>
   <div class="versions">
-    ${buttons}
+    <button type="button" data-go="${cur.go}">${escapeHtml(cur.label)}でアクセス</button>
   </div>
   ${req.query.e ? '<p class="err">URLを解釈できませんでした。</p>' : ''}
 </form>
-${notes}
+${cur.note ? `<p><small>${escapeHtml(cur.note)}</small></p>` : ''}
 <details class="vermenu">
-  <summary>ver</summary>
+  <summary>バージョン切替</summary>
   ${vermenu}
 </details>
-<footer><p><a href="/logout">ログアウト</a><br>&copy; 2026 keke</p></footer>
+<footer><p>&copy; 2026 keke</p></footer>
 ${swRegister}<script src="/__home.js"></script>`
   );
 }
@@ -693,7 +629,8 @@ function proxyRequest(req, res, proxyUrl) {
 
 // ベータ版と旧バージョン (/beta, /v3.1 などの配下。安定版とは分離)
 const versionDeps = {
-  getSession, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
+  getSession, createSession, createShare, getShare,
+  sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
 };
 const beta = createProxyVersion(versionDeps, {
   prefix: '/beta',
@@ -713,7 +650,29 @@ for (const v of OLD_VERSIONS) {
   app.use(v.prefix, inst.router);
 }
 
-app.use('/p', (req, res) => proxyRequest(req, res, req.originalUrl));
+// 共有リンク発行（現行）: POST /__share { url } -> { path: '/p/<nanoid>' }
+app.post('/__share', express.json({ limit: '4kb' }), async (req, res) => {
+  try {
+    const u = new URL((req.body || {}).url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
+    const id = await createShare(u.href, '');
+    res.json({ path: '/p/' + id });
+  } catch {
+    sendError(res, 502, '共有リンクを作れませんでした。');
+  }
+});
+
+app.use('/p', async (req, res) => {
+  const m = /^\/p\/([A-Za-z0-9_-]{21})\/?$/.exec(req.originalUrl.split('?')[0]);
+  if (m && !decodeOrigin(m[1])) {
+    try {
+      const url = await getShare(m[1]);
+      if (url) return res.redirect(toProxyPath(new URL(url)));
+    } catch { /* 下の通常処理でエラーにする */ }
+    return sendError(res, 404, '共有リンクが見つかりません。');
+  }
+  proxyRequest(req, res, req.originalUrl);
+});
 
 // ==========================================
 // フォールバック
@@ -744,10 +703,6 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 
 const server = app.listen(PORT, () => {
   console.log(`keke pro-xyz ${VERSION} => http://localhost:${PORT}`);
-  if (PASSWORD_GENERATED) {
-    console.log(`[!] PROXY_PASSWORD が未設定のため一時パスワードを生成しました: ${PASSWORD}`);
-    console.log('    (再起動すると変わります。固定する場合は環境変数 PROXY_PASSWORD を設定してください)');
-  }
   console.log(`外部ドメインの部品(画像/JS/CSS): ${ASSETS}`);
   if (ALLOW_PRIVATE) console.log('[!] ALLOW_PRIVATE=1: プライベートIPへの接続が許可されています。公開環境では無効にしてください。');
 });

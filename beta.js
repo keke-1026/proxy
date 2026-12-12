@@ -34,7 +34,7 @@ const isDirect = (mode) => mode === 'auto' || mode === 'direct';
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function createProxyVersion(deps, opts) {
-  const { getSession, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
+  const { getSession, createSession, createShare, getShare, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
   const prefix = opts.prefix;
   const features = Object.assign(
     { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false },
@@ -491,8 +491,7 @@ function createProxyVersion(deps, opts) {
       socket.destroy();
     };
 
-    const sess = getSession(req);
-    if (!sess) return fail(401, 'Unauthorized');
+    const sess = getSession(req) || createSession().sess;
     if (req.headers['x-keke-hop']) return fail(508, 'Loop Detected');
 
     const parsed = parseVersionUrl(req.url);
@@ -622,7 +621,29 @@ function createProxyVersion(deps, opts) {
     }
   });
 
-  router.use('/p', (req, res) => proxyRequest(req, res, req.originalUrl));
+  // 共有リンク発行: POST <prefix>/__share { url } -> { path: '<prefix>/p/<nanoid>' }
+  router.post('/__share', express.json({ limit: '4kb' }), async (req, res) => {
+    try {
+      const u = new URL((req.body || {}).url);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
+      const id = await createShare(u.href, prefix);
+      res.json({ path: prefix + '/p/' + id });
+    } catch {
+      sendError(res, 502, '共有リンクを作れませんでした。');
+    }
+  });
+
+  router.use('/p', async (req, res) => {
+    const m = new RegExp('^' + escapeRegExp(prefix) + '/p/([A-Za-z0-9_-]{21})/?$').exec(req.originalUrl.split('?')[0]);
+    if (m && !decodeOrigin(m[1])) {
+      try {
+        const url = await getShare(m[1]);
+        if (url) return res.redirect(toVersionPath(new URL(url)));
+      } catch { /* 下の通常処理でエラーにする */ }
+      return sendError(res, 404, '共有リンクが見つかりません。');
+    }
+    proxyRequest(req, res, req.originalUrl);
+  });
 
   const isNavigation = (req) => {
     const dest = req.headers['sec-fetch-dest'];
