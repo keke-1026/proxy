@@ -21,6 +21,7 @@ const { pipeline } = require('stream');
 const { encodeOrigin, decodeOrigin, decodeBase64Text } = require('./urlcodec');
 const { isBlockedIp, safeLookup } = require('./ssrf');
 const { isLocalHostname } = require('./upstream');
+const { fixBrowserHeaders } = require('./headers');
 
 const gzip = promisify(zlib.gzip);
 
@@ -181,7 +182,7 @@ function createProxyVersion(deps, opts) {
       }
     });
 
-    if (features.jsRewrite) {
+    if (features.jsRewrite && !(rwOpts.pxOff && rwOpts.pxOff.has('jsrewrite'))) {
       $('script:not([src])').each((_, el) => {
         const type = (el.attribs && el.attribs.type || '').toLowerCase();
         if (type && !/(?:java|ecma)script|module/.test(type)) return;
@@ -291,7 +292,7 @@ function createProxyVersion(deps, opts) {
     const page = upstreamFromReferer(req);
     h.referer = page ? page.href : target.origin + '/';
     if (req.headers.origin) h.origin = page ? page.origin : target.origin;
-    return h;
+    return fixBrowserHeaders(h, req, target, page, FORCE_UA);
   }
 
   function decodeText(buf, contentType, kind) {
@@ -366,11 +367,17 @@ function createProxyVersion(deps, opts) {
 
     const buf = await readAll(stream, MAX_REWRITE_BYTES);
     const text = decodeText(buf, upRes.headers['content-type'], kind);
+    const pxOff = new Set(
+      decodeURIComponent((/(?:^|;\s*)pxoff=([^;]*)/.exec(req.headers.cookie || '') || [])[1] || '')
+        .split(',').map((s) => s.trim()).filter(Boolean)
+    );
     const body = kind === 'html'
-      ? rewriteHtml(text, target.href, { cookieString: cookieSnapshot(sess, target), assets: ASSETS, debug: DEBUG })
+      ? rewriteHtml(text, target.href, { cookieString: cookieSnapshot(sess, target), assets: ASSETS, debug: DEBUG, pxOff })
       : kind === 'css'
         ? rewriteCss(text, target.href, { direct: isDirect(ASSETS), baseHost: target.host })
-        : rewriteJs(text, target.href);
+        : pxOff.has('jsrewrite')
+          ? text
+          : rewriteJs(text, target.href);
     let bodyBuf = Buffer.from(body, 'utf8');
 
     out['content-type'] =

@@ -103,6 +103,19 @@
     try { fn(); } catch (e) { /* 一部ブラウザで定義できないものは諦める */ }
   }
 
+  // 切り分け用トグル: ?pxoff=storage,location,jsrewrite,postmessage で個別に切れる（cookieに保存）
+  var PXOFF = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get('pxoff');
+      if (q !== null) document.cookie = 'pxoff=' + encodeURIComponent(q) + '; path=/; max-age=86400';
+      var m = /(?:^|;\s*)pxoff=([^;]*)/.exec(document.cookie);
+      var v = q !== null ? q : (m ? decodeURIComponent(m[1]) : '');
+      return new Set(v.split(',').map(function (s) { return s.trim(); }).filter(Boolean));
+    } catch (e) {
+      return new Set();
+    }
+  })();
+
   // fetch
   if (rawFetch) {
     guard(function () {
@@ -385,6 +398,7 @@
   // localStorage / sessionStorage の分離（SWベータのみ）
   // プロキシと同じオリジンだと全サイトで共有されてしまうので、上流オリジンごとに名前空間を分ける。
   guard(function () {
+    if (PXOFF.has('storage')) return;
     var up = upstream();
     if (!up || typeof Proxy === 'undefined') return;
     var NS = '__px:' + up.origin + ':';
@@ -480,7 +494,7 @@
 
   // location の偽装（ベータ版のみ。href は unforgeable なので触れない）
   guard(function () {
-    if (!upstream()) return;
+    if (PXOFF.has('location') || !upstream()) return;
     function currentUrl() {
       var p = parseProxyPath(location.pathname);
       return p ? new URL(p.origin + p.rest + location.search + location.hash) : null;
@@ -507,6 +521,7 @@
 
   // document.referrer を上流URLに戻す（SWベータのみ）
   guard(function () {
+    if (PXOFF.has('location')) return;
     var d = Object.getOwnPropertyDescriptor(Document.prototype, 'referrer');
     if (!d || !d.get) return;
     Object.defineProperty(Document.prototype, 'referrer', {
@@ -526,6 +541,50 @@
     });
   });
 
+
+  // postMessage の targetOrigin と event.origin を上流オリジン基準に変換する
+  guard(function () {
+    if (PXOFF.has('postmessage') || !upstream()) return;
+    var origPost = window.postMessage.bind(window);
+    window.postMessage = function (message, targetOrigin, transfer) {
+      var opts = targetOrigin;
+      if (typeof targetOrigin === 'string' && targetOrigin !== '*') {
+        try {
+          if (new URL(targetOrigin).origin !== location.origin) opts = location.origin;
+        } catch (e) { /* そのまま */ }
+      } else if (targetOrigin && typeof targetOrigin === 'object' &&
+                 targetOrigin.targetOrigin && targetOrigin.targetOrigin !== '*') {
+        opts = Object.assign({}, targetOrigin, { targetOrigin: location.origin });
+      }
+      return origPost(message, opts, transfer);
+    };
+    var wrappedMap = new WeakMap();
+    var origAdd = window.addEventListener.bind(window);
+    var origRemove = window.removeEventListener.bind(window);
+    window.addEventListener = function (type, listener, options) {
+      if (type !== 'message' || !listener) return origAdd(type, listener, options);
+      var wrapped = function (event) {
+        var up = upstream();
+        if (!up || event.origin !== location.origin) return listener.call(this, event);
+        var proxied = new Proxy(event, {
+          get: function (t, prop) {
+            if (prop === 'origin') return up.origin;
+            var v = t[prop];
+            return typeof v === 'function' ? v.bind(t) : v;
+          },
+        });
+        return listener.call(this, proxied);
+      };
+      wrappedMap.set(listener, wrapped);
+      return origAdd(type, wrapped, options);
+    };
+    window.removeEventListener = function (type, listener, options) {
+      if (type === 'message' && listener && wrappedMap.has(listener)) {
+        return origRemove(type, wrappedMap.get(listener), options);
+      }
+      return origRemove(type, listener, options);
+    };
+  });
 
   // 共有リンク発行ボタン（押すと短縮URLを作ってコピーする）
   guard(function () {

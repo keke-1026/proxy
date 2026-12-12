@@ -17,6 +17,7 @@ const { isBlockedIp, safeLookup, ALLOW_PRIVATE } = require('./ssrf');
 const { createProxyVersion } = require('./beta');
 const { createShare, getShare, SHARE_ID_RE } = require('./share');
 const upstream = require('./upstream');
+const { fixBrowserHeaders } = require('./headers');
 
 const gzip = promisify(zlib.gzip);
 
@@ -440,7 +441,7 @@ function buildRequestHeaders(req, target, sess) {
   const page = upstreamFromReferer(req);
   h.referer = page ? page.href : target.origin + '/';
   if (req.headers.origin) h.origin = page ? page.origin : target.origin;
-  return h;
+  return fixBrowserHeaders(h, req, target, page, FORCE_UA);
 }
 
 function decodeText(buf, contentType, kind) {

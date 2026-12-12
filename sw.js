@@ -26,9 +26,32 @@ self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
+const CACHE = 'px-static-v1';
+const STATIC_DEST = new Set(['script', 'style', 'image', 'font']);
+const STATIC_EXT = /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf)$/i;
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await self.clients.claim();
+    })()
+  );
 });
+
+// 静的ファイルはキャッシュ優先（裏で更新する）
+async function cacheFirst(req) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(req);
+  const network = fetch(req)
+    .then((res) => {
+      if (res.status === 200) cache.put(req, res.clone());
+      return res;
+    })
+    .catch(() => null);
+  return hit || (await network) || fetch(req);
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -39,8 +62,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-  // 既にプロキシ経由の通信はそのまま通す
-  if (url.origin === self.location.origin && url.pathname.startsWith(PREFIX + '/')) return;
+  // 既にプロキシ経由の通信はそのまま通す（静的ファイルだけキャッシュする）
+  if (url.origin === self.location.origin && url.pathname.startsWith(PREFIX + '/')) {
+    if (
+      req.method === 'GET' &&
+      !req.headers.has('range') &&
+      (STATIC_DEST.has(req.destination) || STATIC_EXT.test(url.pathname))
+    ) {
+      event.respondWith(cacheFirst(req));
+    }
+    return;
+  }
 
   event.respondWith(
     (async () => {
