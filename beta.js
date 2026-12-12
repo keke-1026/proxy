@@ -434,6 +434,8 @@ function createProxyVersion(deps, opts) {
       const dest = req.headers['sec-fetch-dest'];
       if (kind === 'html' && (!dest || dest === 'document')) {
         sess[stateKey] = { origin: target.origin };
+        // ルート直下に漏れたAPI通信のフォールバック（server.js）でも使えるようにする
+        sess.lastUpstream = { origin: target.origin };
       }
       sendRewritten({ req, res, upRes, out, kind, target, sess }).catch((err) => {
         const [code, msg] = describeError(err);

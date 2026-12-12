@@ -33,8 +33,11 @@
     }
   }
 
+  var rememberedUpstream = parseProxyPath(location.pathname);
   function upstream() {
-    return parseProxyPath(location.pathname);
+    var p = parseProxyPath(location.pathname);
+    if (p) rememberedUpstream = p;
+    return p || rememberedUpstream;
   }
 
   function upstreamHref() {
@@ -209,11 +212,29 @@
   // history.pushState / replaceState
   ['pushState', 'replaceState'].forEach(function (name) {
     guard(function () {
-      var orig = history[name];
-      history[name] = function (state, title, url) {
+      var orig = History.prototype[name];
+      var patched = function (state, title, url) {
         return orig.call(this, state, title, url == null ? url : toProxy(url));
       };
+      History.prototype[name] = patched;
+      history[name] = patched;
     });
+  });
+
+  // サイト側がアドレスバーを上流パス（/results など）に書き換えてしまったら、
+  // プロキシ経由のURLに戻す。再読み込みや相対URLの基準が壊れるのを防ぐ。
+  guard(function () {
+    if (window.top !== window) return;
+    setInterval(function () {
+      try {
+        if (!rememberedUpstream) return;
+        if (parseProxyPath(location.pathname)) return;
+        if (location.pathname.indexOf('/sw/') === 0) return;
+        var proxied = '/sw/p/' + b64e(rememberedUpstream.origin) +
+          location.pathname + location.search + location.hash;
+        History.prototype.replaceState.call(history, history.state, '', proxied);
+      } catch (e) { /* 諦める */ }
+    }, 500);
   });
 
   // setAttribute('src' / 'href' / 'srcset' ...)
