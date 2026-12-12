@@ -35,15 +35,17 @@ const DESKTOP_UA =
 const MOBILE_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 const MAC_SAFARI_UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15';
+const IPHONE_SAFARI_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Mobile/15E148 Safari/604.1';
 // パネルの切替（cookie px-ua）で、スマホからPC表示、PCからスマホ表示にできる
 function uaFor(req) {
   if (FORCE_UA) return FORCE_UA;
   const m = /(?:^|;\s*)px-ua=(desktop|mobile)/.exec(req.headers.cookie || '');
   if (!m) return null;
-  if (m[1] === 'mobile') return MOBILE_UA;
   const orig = req.headers['user-agent'] || '';
   const isSafari = /Safari\//.test(orig) && !/Chrome\/|CriOS\/|Edg\//.test(orig);
+  if (m[1] === 'mobile') return isSafari ? IPHONE_SAFARI_UA : MOBILE_UA;
   return isSafari ? MAC_SAFARI_UA : DESKTOP_UA;
 }
 
