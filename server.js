@@ -642,7 +642,7 @@ const swBeta = createProxyVersion(versionDeps, {
   prefix: '/sw',
   shimFile: 'sw-shim.js',
   swFile: 'sw.js',
-  features: { websocket: true, srcdoc: true, jsRewrite: true },
+  features: { websocket: true, srcdoc: true, jsRewrite: true, cors: true },
 });
 app.use('/sw', swBeta.router);
 for (const v of OLD_VERSIONS) {

@@ -210,6 +210,7 @@
     Element.prototype.setAttribute = function (name, value) {
       if (typeof name === 'string') {
         var n = name.toLowerCase();
+        if (n === 'integrity') return; // 書き換えたJS/CSSとハッシュが合わないので落とす
         if (n === 'href') {
           value = toProxy(value, !!HREF_ASSET[this.localName]);
         } else if (n === 'srcset') {
@@ -598,10 +599,49 @@
     else build();
   });
 
-  // Service Worker 登録（SWベータのみ）
+  // integrity プロパティ経由の設定も落とす（SWベータのみ）
   guard(function () {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' }).catch(function () {});
-    }
+    ['HTMLScriptElement', 'HTMLLinkElement'].forEach(function (ctor) {
+      if (typeof window[ctor] === 'undefined') return;
+      try {
+        Object.defineProperty(window[ctor].prototype, 'integrity', {
+          configurable: true,
+          enumerable: true,
+          get: function () { return ''; },
+          set: function () {},
+        });
+      } catch (e) { /* 諦める */ }
+    });
+  });
+
+  // Service Worker 登録（SWベータのみ。サイト自身のSWは競合するので遮断する）
+  guard(function () {
+    if (!('serviceWorker' in navigator)) return;
+    var container = navigator.serviceWorker;
+    var origRegister = container.register.bind(container);
+    container.register = function (scriptURL, options) {
+      var u;
+      try { u = new URL(scriptURL, location.href); } catch (e) { return origRegister(scriptURL, options); }
+      if (u.pathname === '/sw/sw.js') return origRegister(scriptURL, options);
+      return Promise.resolve({
+        scope: u.href,
+        active: null,
+        installing: null,
+        waiting: null,
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        update: function () { return Promise.resolve(); },
+        unregister: function () { return Promise.resolve(true); },
+      });
+    };
+    container.getRegistration = function () { return Promise.resolve(undefined); };
+    container.getRegistrations = function () { return Promise.resolve([]); };
+    try {
+      Object.defineProperty(container, 'controller', {
+        configurable: true,
+        get: function () { return null; },
+      });
+    } catch (e) { /* 諦める */ }
+    origRegister('/sw/sw.js', { scope: '/sw/' }).catch(function () {});
   });
 })();

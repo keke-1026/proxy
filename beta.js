@@ -37,7 +37,7 @@ function createProxyVersion(deps, opts) {
   const { getSession, createSession, createShare, getShare, sendError, describeError, agents, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
   const prefix = opts.prefix;
   const features = Object.assign(
-    { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false },
+    { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false, cors: false },
     opts.features
   );
   const shimContent = fs.readFileSync(path.join(__dirname, opts.shimFile));
@@ -407,6 +407,13 @@ function createProxyVersion(deps, opts) {
       out.refresh = String(out.refresh).replace(/(url\s*=\s*)(['"]?)([^'"]+)\2/i, (m, a, q, u) => `${a}${q}${proxify(u, target.href)}${q}`);
     }
     out['referrer-policy'] = 'same-origin';
+    if (features.cors) {
+      // SW経由の絶対URL通信でもCORSで弾かれないよう補完する
+      out['access-control-allow-origin'] = req.headers.origin || '*';
+      out['access-control-allow-credentials'] = 'true';
+      out['access-control-expose-headers'] = Object.keys(out).join(', ');
+      out.vary = out.vary ? out.vary + ', Origin' : 'Origin';
+    }
 
     const ct = String(upRes.headers['content-type'] || '').toLowerCase();
     const kind = /^(text\/html|application\/xhtml\+xml)/.test(ct) ? 'html'
@@ -447,6 +454,19 @@ function createProxyVersion(deps, opts) {
     const hostname = target.hostname.replace(/^\[|\]$/g, '');
     if (net.isIP(hostname) && isBlockedIp(hostname)) {
       return sendError(res, 403, 'このアドレスには接続できません。');
+    }
+
+    if (features.cors && req.method === 'OPTIONS' && req.headers['access-control-request-method']) {
+      // CORSプリフライトは上流に投げずここで通す
+      res.writeHead(204, {
+        'access-control-allow-origin': req.headers.origin || '*',
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-methods': req.headers['access-control-request-method'],
+        'access-control-allow-headers': req.headers['access-control-request-headers'] || '*',
+        'access-control-max-age': '86400',
+        'content-length': '0',
+      });
+      return res.end();
     }
 
     const isHttps = target.protocol === 'https:';
