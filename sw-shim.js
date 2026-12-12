@@ -342,6 +342,65 @@
     ['HTMLImageElement', 'srcset', true], ['HTMLSourceElement', 'srcset', true],
   ].forEach(function (p) { patchProp(p[0], p[1], p[2]); });
 
+  // MutationObserver: innerHTML等で後から挿入されたリンクも全部プロキシURLに変換する
+  guard(function () {
+    if (!window.MutationObserver) return;
+    var LINK_ATTRS = ['href', 'src', 'srcset', 'action', 'formaction', 'poster', 'data'];
+    var ASSET_TAGS = { IMG: 1, SCRIPT: 1, LINK: 1, IFRAME: 1, SOURCE: 1, VIDEO: 1, AUDIO: 1, TRACK: 1, INPUT: 1, EMBED: 1 };
+    function fixEl(el) {
+      if (!el || !el.getAttribute || el.__pxPanel) return;
+      for (var i = 0; i < LINK_ATTRS.length; i++) {
+        var name = LINK_ATTRS[i];
+        var value = el.getAttribute(name);
+        if (!value) continue;
+        var fixed;
+        if (name === 'srcset') {
+          if (typeof rewriteSrcset !== 'function') continue;
+          fixed = rewriteSrcset(value);
+        } else {
+          fixed = toProxy(value, !!ASSET_TAGS[el.tagName]);
+        }
+        if (fixed && fixed !== value) rawSetAttr.call(el, name, fixed);
+      }
+    }
+    function scan(root) {
+      if (!root || root.nodeType !== 1) return;
+      fixEl(root);
+      var nodes = root.querySelectorAll('[href],[src],[srcset],[action],[formaction],[poster],[data]');
+      for (var i = 0; i < nodes.length; i++) fixEl(nodes[i]);
+    }
+    var queue = [];
+    var scheduled = false;
+    function flush() {
+      scheduled = false;
+      var items = queue;
+      queue = [];
+      for (var i = 0; i < items.length; i++) scan(items[i]);
+    }
+    var observer = new MutationObserver(function (mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.type === 'attributes') queue.push(m.target);
+        else for (var j = 0; j < m.addedNodes.length; j++) queue.push(m.addedNodes[j]);
+      }
+      if (!scheduled) {
+        scheduled = true;
+        setTimeout(flush, 0);
+      }
+    });
+    function start() {
+      scan(document.documentElement);
+      observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: LINK_ATTRS,
+      });
+    }
+    if (document.documentElement) start();
+    else document.addEventListener('DOMContentLoaded', start);
+  });
+
   // 直接取得した外部の部品が読み込みに失敗したら、プロキシ経由で取り直す
   if (FALLBACK) {
     guard(function () {
