@@ -125,7 +125,9 @@ function sendPage(res, status, title, body) {
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
-      'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
+      'content-security-policy':
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; " +
+        "font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'",
     })
     .type('html')
     .send(`<!DOCTYPE html>
@@ -134,24 +136,60 @@ function sendPage(res, status, title, body) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@300;400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 12vh auto; padding: 0 1rem; line-height: 1.6; }
-  h1 { font-size: 1.3rem; }
-  h2 { font-size: 1.1rem; margin-top: 2.5rem; }
-  .versions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
-  .versions button { flex: 1 1 auto; }
-  .vermenu { margin-top: 1.5rem; }
-  .vermenu summary { display: inline-block; font-size: 12px; padding: 4px 8px; border: 1px solid #999; border-radius: 4px; background: #fff; color: #111; cursor: pointer; list-style: none; }
-  .vermenu a { display: block; font-size: 12px; padding: 4px 8px; background: #fff; color: #111; text-decoration: none; border: 1px solid #999; margin-top: 4px; }
-  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: .6rem; font-size: 1rem; }
-  button { margin-top: .6rem; padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
-  small, footer { opacity: .7; }
-  .err { color: #c0392b; }
+  body, html { font-family: 'M PLUS Rounded 1c', sans-serif; font-weight: 300; margin: 0; padding: 0; background: #ffffff; color: #333; transition: background 0.3s, color 0.3s; }
+  body.dark-mode { background: #121212; color: #eee; }
+  .material-symbols-outlined { font-size: 18px; vertical-align: middle; }
+  button, input, select { font-family: inherit; font-weight: 300; outline: none; }
+  .hub { padding: 50px; box-sizing: border-box; display: flex; flex-direction: column; min-height: 100vh; }
+  @media (max-width: 600px) { .hub { padding: 28px 22px; } }
+  .hub-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
+  h1 { font-weight: 300; font-size: 24px; margin: 0; letter-spacing: 2px; }
+  h1 .ver { font-size: 12px; opacity: 0.5; letter-spacing: 0; margin-left: 8px; }
+  h2 { font-weight: 300; font-size: 16px; margin: 0 0 12px; letter-spacing: 1px; }
+  .action-btn { background: none; border: none; font-size: 16px; cursor: pointer; text-align: left; padding: 0; display: inline-flex; align-items: center; gap: 5px; color: inherit; }
+  .action-btn:hover { opacity: 0.7; }
+  .creation-area { display: flex; flex-direction: column; gap: 15px; max-width: 400px; margin-bottom: 60px; }
+  .input-group { display: flex; flex-direction: column; gap: 5px; text-align: left; }
+  .input-label { font-size: 12px; opacity: 0.7; }
+  input[type="text"] { border: none; border-bottom: 1px solid #ccc; padding: 5px 0; font-size: 16px; background: transparent; width: 100%; box-sizing: border-box; color: inherit; }
+  input[type="text"]:focus { border-bottom: 1px solid #333; }
+  body.dark-mode input[type="text"] { border-bottom: 1px solid #555; }
+  body.dark-mode input[type="text"]:focus { border-bottom: 1px solid #eee; }
+  .join-btn { background: none; border: none; color: inherit; font-size: 14px; cursor: pointer; padding: 0; text-decoration: underline; margin-top: 5px; text-align: left; opacity: 0.8; }
+  .join-btn:hover { opacity: 1; }
+  .creation-info { font-size: 12px; opacity: 0.5; }
+  .err { color: #c0392b; font-size: 14px; }
+  .vermenu { margin-top: 10px; font-size: 14px; }
+  .vermenu summary { cursor: pointer; opacity: 0.8; }
+  .vermenu a { display: block; color: inherit; text-decoration: underline; padding: 4px 0 4px 16px; font-size: 14px; }
+  .history-area { max-width: 560px; margin-bottom: 60px; }
+  .history-head { display: flex; justify-content: space-between; align-items: center; }
+  .history-list { display: flex; flex-direction: column; }
+  .history-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eee; }
+  body.dark-mode .history-item { border-bottom: 1px solid #2a2a2a; }
+  .history-main { flex: 1; min-width: 0; cursor: pointer; background: none; border: none; color: inherit; text-align: left; padding: 0; }
+  .history-host { font-size: 15px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-url { font-size: 12px; opacity: 0.5; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-del { background: none; border: none; color: inherit; opacity: 0.4; cursor: pointer; padding: 2px; }
+  .history-del:hover { opacity: 0.9; }
+  .history-empty { font-size: 13px; opacity: 0.5; }
+  .hub-footer { margin-top: auto; padding-top: 40px; border-top: 1px solid #eee; display: flex; gap: 40px; font-size: 14px; flex-wrap: wrap; }
+  body.dark-mode .hub-footer { border-top: 1px solid #2a2a2a; }
+  .footer-section { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 250px; }
+  .footer-text { font-size: 12px; line-height: 1.7; opacity: 0.8; }
+  .footer-text a { color: inherit; }
+  .footer-text ul { margin: 0; padding-left: 16px; }
 </style>
 </head>
 <body>
+<div class="hub">
 ${body}
+</div>
 </body>
 </html>`);
 }
@@ -220,43 +258,103 @@ function renderHome(req, res, current) {
   const vermenu = versions
     .filter((v) => v.go !== current.go)
     .map((v) => `<a href="${v.top}">${escapeHtml(v.label)}</a>`)
-    .join('\n  ');
-  const swRegister = current.go === '/sw/go'
-    ? `<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' }).catch(function () {}); }</script>\n`
-    : '';
+    .join('\n      ');
   sendPage(
     res,
     200,
     'keke pro-xyz',
-    `<h1>keke pro-xyz ${escapeHtml(VERSION)}${current.label !== '現行' ? ' ' + escapeHtml(current.label) : ''}</h1>
-<form id="f" action="${current.go}" method="GET">
-  <input type="text" name="url" placeholder="example.com または検索ワード" autofocus required>
-  <div class="versions">
-    <button type="button" data-go="${cur.go}">${escapeHtml(cur.label)}でアクセス</button>
+    `<div class="hub-header">
+  <h1>keke pro-xyz<span class="ver">${escapeHtml(VERSION)}${current.label !== '現行' ? ' ' + escapeHtml(current.label) : ''}</span></h1>
+  <button type="button" class="action-btn" id="theme-btn" aria-label="ダークモード切替"><span class="material-symbols-outlined" id="theme-icon">dark_mode</span></button>
+</div>
+<form id="f" class="creation-area" action="${current.go}" method="GET">
+  <div class="input-group">
+    <label class="input-label" for="url-input">URL または検索ワード</label>
+    <input type="text" id="url-input" name="url" placeholder="example.com" autofocus required>
+  </div>
+  <div>
+    <button type="button" class="join-btn" data-go="${cur.go}">${escapeHtml(cur.label)}でアクセス</button>
   </div>
   ${req.query.e ? '<p class="err">URLを解釈できませんでした。</p>' : ''}
+  ${cur.note ? `<p class="creation-info">${escapeHtml(cur.note)}</p>` : ''}
+  <details class="vermenu">
+    <summary>バージョン切替</summary>
+      ${vermenu}
+  </details>
 </form>
-${cur.note ? `<p><small>${escapeHtml(cur.note)}</small></p>` : ''}
-<details class="vermenu">
-  <summary>バージョン切替</summary>
-  ${vermenu}
-</details>
-<footer><p>&copy; 2026 keke</p></footer>
-${swRegister}<script src="/__home.js"></script>`
+<div class="history-area">
+  <div class="history-head">
+    <h2>履歴</h2>
+    <button type="button" class="join-btn" id="history-clear">すべて消す</button>
+  </div>
+  <div class="history-list" id="history-list"></div>
+  <p class="history-empty" id="history-empty">まだ履歴はありません。このブラウザにだけ保存されます。</p>
+</div>
+<div class="hub-footer">
+  <div class="footer-section">
+    <h2>使い方</h2>
+    <div class="footer-text">
+      URLか検索ワードを入れてアクセスするだけです。検索ワードのときはDuckDuckGoで検索します。<br>
+      表示中のページ右下の「共有」ボタンで、短縮URLを発行してコピーできます。<br>
+      うまく表示できないサイトは、バージョン切替からSWベータを試してみてください。
+    </div>
+  </div>
+  <div class="footer-section">
+    <h2>更新履歴</h2>
+    <div class="footer-text">
+      <ul>
+        <li>2026-12-12 ホームを刷新。履歴とダークモードを追加</li>
+        <li>2026-12-12 固定IP経由の通信に対応。YouTubeの検索・再生が可能に</li>
+        <li>2026-12-12 SWベータ（Service Worker方式）を追加。ベータ版はSWに統合</li>
+        <li>2026-12-12 共有リンク（短縮URL）を追加。ログイン画面を廃止</li>
+        <li>2026-12-12 バージョン分けを開始。旧バージョンは v3.1 として残置</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer-section">
+    <h2>リンク</h2>
+    <div class="footer-text">
+      <a href="https://github.com/keke-1026/proxy">GitHub</a><br>
+      <a href="https://github.com/keke-1026">作者（keke）</a>
+    </div>
+    <div class="footer-text">&copy; 2026 keke</div>
+  </div>
+</div>
+<script src="/__home.js"></script>`
   );
 }
 
 app.get('/', (req, res) => renderHome(req, res, { label: '現行', go: '/go' }));
-// ベータ版はSWベータに統合した。旧URLはSW側へ寄せる（共有リンクもそのまま生きる）
-app.use('/beta', (req, res) => res.redirect(307, '/sw' + req.url));
 app.get('/sw/', (req, res) => renderHome(req, res, { label: 'SWベータ', go: '/sw/go' }));
 for (const v of OLD_VERSIONS) {
   app.get(v.prefix + '/', (req, res) => renderHome(req, res, { label: v.label, go: v.prefix + '/go' }));
 }
 
-// ホーム画面のフォーム: 入力されたURLをブラウザ側でbase64にして /go?u=... へ送る。
-// 平文のURLが、履歴やサーバーへのリクエストに残らない。(JSが無効なら /go?url=... にフォールバック)
 const HOME_JS = String.raw`(function () {
+  // ダークモード（localStorageに保存、初期値は端末設定）
+  function applyTheme(dark) {
+    document.body.classList.toggle('dark-mode', dark);
+    var icon = document.getElementById('theme-icon');
+    if (icon) icon.textContent = dark ? 'light_mode' : 'dark_mode';
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem('px-theme'); } catch (e) {}
+  applyTheme(savedTheme ? savedTheme === 'dark'
+    : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+  var themeBtn = document.getElementById('theme-btn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      var dark = !document.body.classList.contains('dark-mode');
+      applyTheme(dark);
+      try { localStorage.setItem('px-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    });
+  }
+
+  // SWベータのトップではService Workerを登録しておく
+  if (location.pathname.indexOf('/sw/') === 0 && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' }).catch(function () {});
+  }
+
   function normalize(v) {
     v = v.trim();
     if (!v) return null;
@@ -266,6 +364,76 @@ const HOME_JS = String.raw`(function () {
     }
     return v;
   }
+
+  // 履歴（localStorage）
+  function loadHistory() {
+    try {
+      var list = JSON.parse(localStorage.getItem('px-history') || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+  function saveHistory(list) {
+    try { localStorage.setItem('px-history', JSON.stringify(list.slice(0, 30))); } catch (e) {}
+  }
+  function addHistory(url, goPath) {
+    var list = loadHistory().filter(function (h) { return h.url !== url; });
+    list.unshift({ url: url, go: goPath, ts: Date.now() });
+    saveHistory(list);
+  }
+  function renderHistory() {
+    var box = document.getElementById('history-list');
+    var empty = document.getElementById('history-empty');
+    if (!box) return;
+    box.textContent = '';
+    var list = loadHistory();
+    if (empty) empty.style.display = list.length ? 'none' : '';
+    list.forEach(function (h, i) {
+      var item = document.createElement('div');
+      item.className = 'history-item';
+      var main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'history-main';
+      var host = document.createElement('span');
+      host.className = 'history-host';
+      try { host.textContent = new URL(h.url).host; } catch (e) { host.textContent = h.url; }
+      var url = document.createElement('span');
+      url.className = 'history-url';
+      url.textContent = h.url;
+      main.appendChild(host);
+      main.appendChild(url);
+      main.addEventListener('click', function () { goTo(h.go || '/go', h.url); });
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'history-del';
+      del.setAttribute('aria-label', '履歴から消す');
+      var icon = document.createElement('span');
+      icon.className = 'material-symbols-outlined';
+      icon.textContent = 'close';
+      del.appendChild(icon);
+      del.addEventListener('click', function () {
+        var next = loadHistory();
+        next.splice(i, 1);
+        saveHistory(next);
+        renderHistory();
+      });
+      item.appendChild(main);
+      item.appendChild(del);
+      box.appendChild(item);
+    });
+  }
+  var clearBtn = document.getElementById('history-clear');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      saveHistory([]);
+      renderHistory();
+    });
+  }
+  renderHistory();
+
+  function goTo(path, url) {
+    addHistory(url, path);
+    location.href = path + '?u=' + btoa(url).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
   function go(path) {
     var f = document.getElementById('f');
     if (!f) return false;
@@ -274,7 +442,7 @@ const HOME_JS = String.raw`(function () {
       if (!v) { f.elements.url.focus(); return false; }
       var u = new URL(v);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-      location.href = path + '?u=' + btoa(u.href).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      goTo(path, u.href);
       return true;
     } catch (err) { return false; }
   }
