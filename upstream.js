@@ -2,7 +2,7 @@
 // 上流プロキシ: UPSTREAM_PROXY が設定されていると、指定バージョンの上流通信をそのプロキシ経由にする。
 //   UPSTREAM_PROXY=socks5://127.0.0.1:1080        (wireproxy 経由で固定IPから出る場合)
 //   UPSTREAM_PROXY=http://user:pass@host:port     (買ったIPプロキシの場合)
-//   UPSTREAM_PROXY_VERSIONS=beta,sw               (通すバージョン。stable,beta,sw,v3.1 から選ぶ。初期値は beta,sw)
+//   UPSTREAM_PROXY_VERSIONS=stable,sw,v3.1        (通すバージョン。初期値は全バージョン)
 // 認証情報は環境変数だけに置き、コードやログには出さない。
 
 const { HttpsProxyAgent } = require('https-proxy-agent');
@@ -11,7 +11,7 @@ const { SocksProxyAgent } = require('socks-proxy-agent');
 
 const RAW = process.env.UPSTREAM_PROXY || '';
 const VERSIONS = new Set(
-  (process.env.UPSTREAM_PROXY_VERSIONS || 'beta,sw').split(',').map((s) => s.trim()).filter(Boolean)
+  (process.env.UPSTREAM_PROXY_VERSIONS || 'stable,sw,v3.1').split(',').map((s) => s.trim()).filter(Boolean)
 );
 
 let agents = null;

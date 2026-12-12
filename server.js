@@ -212,7 +212,6 @@ app.get('/__home', (req, res) => res.redirect('/'));
 function renderHome(req, res, current) {
   const versions = [
     { label: '現行', go: '/go', top: '/' },
-    { label: 'ベータ版', go: '/beta/go', top: '/beta/', note: '互換性改良の実験用（WebSocket対応など）。壊れることもあります。' },
     { label: 'SWベータ', go: '/sw/go', top: '/sw/', note: 'Service Worker方式の実験用。HTTPS必須。' },
     ...OLD_VERSIONS.map((v) => ({ label: v.label, go: v.prefix + '/go', top: v.prefix + '/', note: v.note })),
   ];
@@ -247,7 +246,8 @@ ${swRegister}<script src="/__home.js"></script>`
 }
 
 app.get('/', (req, res) => renderHome(req, res, { label: '現行', go: '/go' }));
-app.get('/beta/', (req, res) => renderHome(req, res, { label: 'ベータ版', go: '/beta/go' }));
+// ベータ版はSWベータに統合した。旧URLはSW側へ寄せる（共有リンクもそのまま生きる）
+app.use('/beta', (req, res) => res.redirect(307, '/sw' + req.url));
 app.get('/sw/', (req, res) => renderHome(req, res, { label: 'SWベータ', go: '/sw/go' }));
 for (const v of OLD_VERSIONS) {
   app.get(v.prefix + '/', (req, res) => renderHome(req, res, { label: v.label, go: v.prefix + '/go' }));
@@ -632,18 +632,11 @@ function proxyRequest(req, res, proxyUrl) {
   req.pipe(upReq);
 }
 
-// ベータ版と旧バージョン (/beta, /v3.1 などの配下。安定版とは分離)
+// SWベータと旧バージョン (/sw, /v3.1 などの配下。安定版とは分離)
 const versionDeps = {
   getSession, createSession, createShare, getShare,
   sendError, describeError, agents, upstreamAgent: upstream.agentFor, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
 };
-const beta = createProxyVersion(versionDeps, {
-  prefix: '/beta',
-  versionName: 'beta',
-  shimFile: 'beta-shim.js',
-  features: { websocket: true, srcdoc: true, jsRewrite: true },
-});
-app.use('/beta', beta.router);
 const swBeta = createProxyVersion(versionDeps, {
   prefix: '/sw',
   versionName: 'sw',
@@ -717,9 +710,9 @@ const server = app.listen(PORT, () => {
   if (ALLOW_PRIVATE) console.log('[!] ALLOW_PRIVATE=1: プライベートIPへの接続が許可されています。公開環境では無効にしてください。');
 });
 
-// WebSocket はベータ版とSWベータだけ中継する
+// WebSocket はSWベータだけ中継する（旧ベータURLはSWへ寄せる）
 server.on('upgrade', (req, socket, head) => {
-  if (req.url && req.url.startsWith('/beta/')) return beta.handleUpgrade(req, socket, head);
+  if (req.url && req.url.startsWith('/beta/')) req.url = '/sw' + req.url.slice(5);
   if (req.url && req.url.startsWith('/sw/')) return swBeta.handleUpgrade(req, socket, head);
   socket.destroy();
 });
