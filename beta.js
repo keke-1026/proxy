@@ -36,7 +36,7 @@ const isDirect = (mode) => mode === 'auto' || mode === 'direct';
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function createProxyVersion(deps, opts) {
-  const { getSession, createSession, createShare, getShare, sendError, describeError, agents, upstreamAgent, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
+  const { getSession, createSession, createShare, getShare, sendError, describeError, agents, upstreamAgent, ASSETS, DEBUG, uaFor, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS } = deps;
   const prefix = opts.prefix;
   const features = Object.assign(
     { websocket: false, srcdoc: false, jsRewrite: false, legacyPath: false, cors: false },
@@ -277,6 +277,7 @@ function createProxyVersion(deps, opts) {
   }
 
   function buildHeaders(req, target, sess) {
+    const FORCE_UA = uaFor(req);
     const h = {};
     for (const [k, v] of Object.entries(req.headers)) {
       if (DROP_REQ.has(k) || k.startsWith('x-forwarded-') || k.startsWith('cf-')) continue;
@@ -671,7 +672,7 @@ function createProxyVersion(deps, opts) {
   });
 
   router.use('/p', async (req, res) => {
-    const m = new RegExp('^' + escapeRegExp(prefix) + '/p/([A-Za-z0-9_-]{21})/?$').exec(req.originalUrl.split('?')[0]);
+    const m = new RegExp('^' + escapeRegExp(prefix) + '/p/([A-Za-z0-9_-]{10,21})/?$').exec(req.originalUrl.split('?')[0]);
     if (m && !decodeOrigin(m[1])) {
       try {
         const url = await getShare(m[1]);

@@ -7,6 +7,8 @@
   var SKIP = /^(#|data:|blob:|javascript:|mailto:|tel:|sms:|about:)/i;
   var FONT_EXT = /\.(?:woff2?|ttf|otf|eot)$/i;
   var rawFetch = window.fetch ? window.fetch.bind(window) : null;
+  var rawLocalStorage = null;
+  try { rawLocalStorage = window.localStorage; } catch (e) {}
   var rawSetAttr = Element.prototype.setAttribute;
 
   var MODE = window.__PX_ASSETS || 'proxy';
@@ -56,6 +58,8 @@
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return input;
       if (u.origin === location.origin) {
         if (PROXIED.test(u.pathname)) return input;
+        // プロキシ自身の /__qr などは変換しない
+        if (u.pathname.indexOf('/__') === 0) return input;
         return '/sw/p/' + b64e(up.origin) + u.pathname + u.search + u.hash;
       }
       if (asset && DIRECT && u.host !== up.host && !FONT_EXT.test(u.pathname)) return u.href;
@@ -666,6 +670,8 @@
           .then(function (r) { return r.json(); })
           .then(function (d) {
             var link = location.origin + d.path;
+            shareLink = link;
+            qrBtn.style.display = '';
             function done() {
               shareBtn.textContent = 'コピーした';
               setTimeout(function () { shareBtn.textContent = '共有リンクをコピー'; shareBtn.disabled = false; }, 2000);
@@ -683,29 +689,17 @@
           .catch(function () { shareBtn.disabled = false; });
       });
       panel.appendChild(shareBtn);
+      var shareLink = null;
       var qrBtn = document.createElement('button');
       qrBtn.className = 'item';
       qrBtn.textContent = '共有リンクのQRコード';
+      qrBtn.style.display = 'none';
       var qrImg = document.createElement('img');
       qrImg.style.cssText = 'display:none;width:160px;height:160px;margin:8px auto;background:#fff;border-radius:8px;';
       qrBtn.addEventListener('click', function () {
-        var href = upstreamHref();
-        if (!href || !rawFetch) return;
-        qrBtn.disabled = true;
-        rawFetch(CURRENT + '/__share', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ url: href }),
-          credentials: 'same-origin',
-        })
-          .then(function (r) { return r.json(); })
-          .then(function (d) {
-            var link = location.origin + d.path;
-            qrImg.src = '/__qr?text=' + encodeURIComponent(link);
-            qrImg.style.display = 'block';
-            qrBtn.disabled = false;
-          })
-          .catch(function () { qrBtn.disabled = false; });
+        if (!shareLink) return;
+        qrImg.src = '/__qr?text=' + encodeURIComponent(shareLink);
+        qrImg.style.display = qrImg.style.display === 'block' ? 'none' : 'block';
       });
       panel.appendChild(qrBtn);
       panel.appendChild(qrImg);
@@ -730,6 +724,67 @@
         });
         panel.appendChild(b);
       });
+      var favLabel = document.createElement('div');
+      favLabel.className = 'label';
+      favLabel.textContent = 'お気に入り';
+      panel.appendChild(favLabel);
+      var favBox = document.createElement('div');
+      panel.appendChild(favBox);
+      function favStorage() {
+        try { return (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage; }
+        catch (e) { return null; }
+      }
+      function loadFavs() {
+        try {
+          var list = JSON.parse(favStorage().getItem('px-favorites') || '[]');
+          return Array.isArray(list) ? list : [];
+        } catch (e) { return []; }
+      }
+      function renderFavs() {
+        favBox.textContent = '';
+        loadFavs().forEach(function (fav) {
+          var b = document.createElement('button');
+          b.className = 'item';
+          b.textContent = fav.name || fav.url;
+          b.addEventListener('click', function () {
+            location.href = (fav.go || '/go') + '?u=' +
+              btoa(fav.url).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          });
+          favBox.appendChild(b);
+        });
+      }
+      renderFavs();
+      var favAdd = document.createElement('button');
+      favAdd.className = 'item';
+      favAdd.textContent = 'このページを追加';
+      favAdd.addEventListener('click', function () {
+        var href = upstreamHref();
+        if (!href) return;
+        var list = loadFavs().filter(function (fav) { return fav.url !== href; });
+        var name = document.title || href;
+        list.push({ name: name, url: href, go: CURRENT + '/go' });
+        try { favStorage().setItem('px-favorites', JSON.stringify(list)); } catch (e) {}
+        renderFavs();
+        favAdd.textContent = '追加した';
+        setTimeout(function () { favAdd.textContent = 'このページを追加'; }, 2000);
+      });
+      panel.appendChild(favAdd);
+      var uaLabel = document.createElement('div');
+      uaLabel.className = 'label';
+      uaLabel.textContent = '表示';
+      panel.appendChild(uaLabel);
+      var uaBtn = document.createElement('button');
+      uaBtn.className = 'item';
+      var uaMode = (/(?:^|;\s*)px-ua=(desktop|mobile)/.exec(document.cookie) || [])[1] || 'auto';
+      uaBtn.textContent = uaMode === 'desktop' ? 'スマホ表示に切り替え'
+        : uaMode === 'mobile' ? '端末に合わせる'
+        : 'PC表示に切り替え';
+      uaBtn.addEventListener('click', function () {
+        var next = uaMode === 'auto' ? 'desktop' : uaMode === 'desktop' ? 'mobile' : 'auto';
+        document.cookie = 'px-ua=' + next + '; path=/; max-age=31536000';
+        location.reload();
+      });
+      panel.appendChild(uaBtn);
       wrap.appendChild(handle);
       wrap.appendChild(panel);
       root.appendChild(wrap);

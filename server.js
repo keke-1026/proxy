@@ -30,6 +30,17 @@ const PORT = process.env.PORT || 3000;
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
 // USER_AGENT 環境変数を指定したときだけ、その値に固定する。
 const FORCE_UA = process.env.USER_AGENT && process.env.USER_AGENT !== 'browser' ? process.env.USER_AGENT : null;
+const DESKTOP_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const MOBILE_UA =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+// パネルの切替（cookie px-ua）で、スマホからPC表示、PCからスマホ表示にできる
+function uaFor(req) {
+  if (FORCE_UA) return FORCE_UA;
+  const m = /(?:^|;\s*)px-ua=(desktop|mobile)/.exec(req.headers.cookie || '');
+  if (!m) return null;
+  return m[1] === 'desktop' ? DESKTOP_UA : MOBILE_UA;
+}
 
 // 外部ドメインの画像・JS・CSS の扱い
 //   auto   : ブラウザが直接取りに行き、失敗したらプロキシ経由で取り直す（既定。速く、サーバー負荷も小さい）
@@ -623,19 +634,19 @@ function buildRequestHeaders(req, target, sess) {
   const h = {};
   for (const [k, v] of Object.entries(req.headers)) {
     if (DROP_REQ.has(k) || k.startsWith('x-forwarded-') || k.startsWith('cf-')) continue;
-    if (FORCE_UA && k.startsWith('sec-ch-ua')) continue;
+    if (uaFor(req) && k.startsWith('sec-ch-ua')) continue;
     h[k] = v;
   }
   h.host = target.host;
   h['accept-encoding'] = 'gzip, deflate, br';
   h['x-keke-hop'] = '1';
-  if (FORCE_UA) h['user-agent'] = FORCE_UA;
+  if (uaFor(req)) h['user-agent'] = uaFor(req);
   const cookie = sess.jar.getCookieStringSync(target.href);
   if (cookie) h.cookie = cookie;
   const page = upstreamFromReferer(req);
   h.referer = page ? page.href : target.origin + '/';
   if (req.headers.origin) h.origin = page ? page.origin : target.origin;
-  return fixBrowserHeaders(h, req, target, page, FORCE_UA);
+  return fixBrowserHeaders(h, req, target, page, uaFor(req));
 }
 
 function decodeText(buf, contentType, kind) {
@@ -831,7 +842,7 @@ function proxyRequest(req, res, proxyUrl) {
 // SWベータと旧バージョン (/sw, /v3.1 などの配下。安定版とは分離)
 const versionDeps = {
   getSession, createSession, createShare, getShare,
-  sendError, describeError, agents, upstreamAgent: upstream.agentFor, ASSETS, DEBUG, FORCE_UA, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
+  sendError, describeError, agents, upstreamAgent: upstream.agentFor, ASSETS, DEBUG, uaFor, MAX_REWRITE_BYTES, UPSTREAM_TIMEOUT_MS,
 };
 const swBeta = createProxyVersion(versionDeps, {
   prefix: '/sw',
@@ -863,7 +874,7 @@ app.post('/__share', express.json({ limit: '4kb' }), async (req, res) => {
 });
 
 app.use('/p', async (req, res) => {
-  const m = /^\/p\/([A-Za-z0-9_-]{21})\/?$/.exec(req.originalUrl.split('?')[0]);
+  const m = /^\/p\/([A-Za-z0-9_-]{10,21})\/?$/.exec(req.originalUrl.split('?')[0]);
   if (m && !decodeOrigin(m[1])) {
     try {
       const url = await getShare(m[1]);

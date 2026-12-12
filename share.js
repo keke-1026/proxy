@@ -17,7 +17,7 @@ const firebaseConfig = {
 };
 
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`;
-const SHARE_ID_RE = /^[A-Za-z0-9_-]{21}$/;
+const SHARE_ID_RE = /^[A-Za-z0-9_-]{10,21}$/;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
 
 function nanoid(size = 21) {
@@ -71,8 +71,10 @@ async function findShare(url, version) {
 async function createShare(url, version) {
   const existing = await findShare(url, version).catch(() => null);
   if (existing) return existing;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const id = nanoid();
+  // IDは10文字から。枯渇して衝突が続いたら1文字ずつ増やす。
+  for (let size = 10; size <= 21; size++) {
+   for (let attempt = 0; attempt < 3; attempt++) {
+    const id = nanoid(size);
     const res = await fetch(
       `${FIRESTORE_BASE}/shares?documentId=${id}&key=${firebaseConfig.apiKey}`,
       {
@@ -93,6 +95,7 @@ async function createShare(url, version) {
     cache.set(id, url);
     byUrl.set((version || '') + '\n' + url, id);
     return id;
+   }
   }
   throw new Error('firestore create failed: id collision');
 }
