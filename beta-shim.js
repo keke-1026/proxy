@@ -577,6 +577,10 @@
         if (v.prefix === CURRENT) a.className = 'cur';
         else a.href = v.prefix + '/p/' + b64e(p.origin) + p.rest + location.search + location.hash;
         menu.appendChild(a);
+        var top = document.createElement('a');
+        top.textContent = v.label + 'トップ';
+        top.href = v.prefix + '/';
+        menu.appendChild(top);
       });
       var btn = document.createElement('button');
       btn.textContent = 'ver';

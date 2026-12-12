@@ -263,7 +263,8 @@ app.get('/logout', (req, res) => {
 
 app.get('/__home', (req, res) => res.redirect('/'));
 
-app.get('/', (req, res) => {
+// ホーム画面（現行 / ベータ版 / 旧バージョン共通。current が今いるバージョン）
+function renderHome(req, res, current) {
   const versions = [
     { label: '現行', go: '/go' },
     { label: 'ベータ版', go: '/beta/go', note: '互換性改良の実験用（WebSocket対応など）。壊れることもあります。' },
@@ -280,8 +281,8 @@ app.get('/', (req, res) => {
     res,
     200,
     'keke pro-xyz',
-    `<h1>keke pro-xyz ${escapeHtml(VERSION)}</h1>
-<form id="f" action="/go" method="GET">
+    `<h1>keke pro-xyz ${escapeHtml(VERSION)}${current.label !== '現行' ? ' ' + escapeHtml(current.label) : ''}</h1>
+<form id="f" action="${current.go}" method="GET">
   <input type="text" name="url" placeholder="example.com または検索ワード" autofocus required>
   <div class="versions">
     ${buttons}
@@ -292,7 +293,13 @@ ${notes}
 <footer><p><a href="/logout">ログアウト</a><br>&copy; 2026 keke</p></footer>
 <script src="/__home.js"></script>`
   );
-});
+}
+
+app.get('/', (req, res) => renderHome(req, res, { label: '現行', go: '/go' }));
+app.get('/beta/', (req, res) => renderHome(req, res, { label: 'ベータ版', go: '/beta/go' }));
+for (const v of OLD_VERSIONS) {
+  app.get(v.prefix + '/', (req, res) => renderHome(req, res, { label: v.label, go: v.prefix + '/go' }));
+}
 
 // ホーム画面のフォーム: 入力されたURLをブラウザ側でbase64にして /go?u=... へ送る。
 // 平文のURLが、履歴やサーバーへのリクエストに残らない。(JSが無効なら /go?url=... にフォールバック)
@@ -321,7 +328,7 @@ const HOME_JS = String.raw`(function () {
   var f = document.getElementById('f');
   if (f) {
     f.addEventListener('submit', function (e) {
-      if (go('/go')) e.preventDefault();
+      if (go(f.getAttribute('action') || '/go')) e.preventDefault();
     });
   }
   document.querySelectorAll('button[data-go]').forEach(function (b) {
