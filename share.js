@@ -116,7 +116,7 @@ async function getShare(id) {
 }
 
 // 「このサイト非対応」の報告。送信日時とURLを reports コレクションに入れる。
-async function createReport(url, version) {
+async function createReport(url, version, errors) {
   const res = await fetch(`${FIRESTORE_BASE}/reports?key=${firebaseConfig.apiKey}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -125,6 +125,11 @@ async function createReport(url, version) {
         url: { stringValue: url },
         version: { stringValue: version || '' },
         createdAt: { timestampValue: new Date().toISOString() },
+        errors: {
+          arrayValue: {
+            values: (errors || []).map((e) => ({ stringValue: e })),
+          },
+        },
       },
     }),
     signal: AbortSignal.timeout(30000),

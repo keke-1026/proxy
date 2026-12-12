@@ -34,12 +34,17 @@ const DESKTOP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const MOBILE_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+const MAC_SAFARI_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
 // パネルの切替（cookie px-ua）で、スマホからPC表示、PCからスマホ表示にできる
 function uaFor(req) {
   if (FORCE_UA) return FORCE_UA;
   const m = /(?:^|;\s*)px-ua=(desktop|mobile)/.exec(req.headers.cookie || '');
   if (!m) return null;
-  return m[1] === 'desktop' ? DESKTOP_UA : MOBILE_UA;
+  if (m[1] === 'mobile') return MOBILE_UA;
+  const orig = req.headers['user-agent'] || '';
+  const isSafari = /Safari\//.test(orig) && !/Chrome\/|CriOS\/|Edg\//.test(orig);
+  return isSafari ? MAC_SAFARI_UA : DESKTOP_UA;
 }
 
 // 外部ドメインの画像・JS・CSS の扱い
@@ -878,7 +883,10 @@ app.post('/__report', express.json({ limit: '4kb' }), async (req, res) => {
   try {
     const u = new URL((req.body || {}).url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
-    await createReport(u.href, '');
+    const errors = Array.isArray((req.body || {}).errors)
+      ? req.body.errors.slice(0, 20).map((e) => String(e).slice(0, 500))
+      : [];
+    await createReport(u.href, '', errors);
     res.json({ ok: true });
   } catch {
     sendError(res, 502, '報告を送れませんでした。');

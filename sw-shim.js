@@ -7,6 +7,13 @@
   var SKIP = /^(#|data:|blob:|javascript:|mailto:|tel:|sms:|about:)/i;
   var FONT_EXT = /\.(?:woff2?|ttf|otf|eot)$/i;
   var rawFetch = window.fetch ? window.fetch.bind(window) : null;
+  var pxErrors = [];
+  window.addEventListener('error', function (e) {
+    if (pxErrors.length < 20) pxErrors.push(String((e && e.message) || e).slice(0, 500));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    if (pxErrors.length < 20) pxErrors.push('unhandledrejection: ' + String(e && e.reason).slice(0, 480));
+  });
   var rawLocalStorage = null;
   try { rawLocalStorage = window.localStorage; } catch (e) {}
   var rawSetAttr = Element.prototype.setAttribute;
@@ -829,7 +836,7 @@
         rawFetch(CURRENT + '/__report', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ url: href }),
+          body: JSON.stringify({ url: href, errors: pxErrors }),
           credentials: 'same-origin',
         })
           .then(function (r) {

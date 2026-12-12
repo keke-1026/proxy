@@ -7,6 +7,13 @@
   var SKIP = /^(#|data:|blob:|javascript:|mailto:|tel:|sms:|about:)/i;
   var FONT_EXT = /\.(?:woff2?|ttf|otf|eot)$/i;
   var rawFetch = window.fetch ? window.fetch.bind(window) : null;
+  var pxErrors = [];
+  window.addEventListener('error', function (e) {
+    if (pxErrors.length < 20) pxErrors.push(String((e && e.message) || e).slice(0, 500));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    if (pxErrors.length < 20) pxErrors.push('unhandledrejection: ' + String(e && e.reason).slice(0, 480));
+  });
   var rawSetAttr = Element.prototype.setAttribute;
 
   // 外部ドメインの部品(画像/JS/CSS)の扱い: proxy=全部プロキシ経由 / auto=直接取得して失敗したらプロキシ経由 / direct=直接取得のみ
@@ -565,7 +572,7 @@
         rawFetch(CURRENT + '/__report', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ url: href }),
+          body: JSON.stringify({ url: href, errors: pxErrors }),
           credentials: 'same-origin',
         })
           .then(function (r) {

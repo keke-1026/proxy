@@ -676,7 +676,10 @@ function createProxyVersion(deps, opts) {
     try {
       const u = new URL((req.body || {}).url);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
-      await createReport(u.href, prefix);
+      const errors = Array.isArray((req.body || {}).errors)
+        ? req.body.errors.slice(0, 20).map((e) => String(e).slice(0, 500))
+        : [];
+      await createReport(u.href, prefix, errors);
       res.json({ ok: true });
     } catch {
       sendError(res, 502, '報告を送れませんでした。');
