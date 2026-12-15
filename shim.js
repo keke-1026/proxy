@@ -1,4 +1,4 @@
-// KPX-20261215.18
+// KPX-20261215.19
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -176,6 +176,13 @@
         if (/\/att\/|jnn|botguard|GenerateIT|youtubei/i.test(originalUrl)) {
           promise = promise.then(function (res) {
             if (pxErrors.length < 20) pxErrors.push('att fetch ' + res.status + ' ' + originalUrl.slice(0, 200));
+            if (res.status >= 400) {
+              try {
+                res.clone().text().then(function (t) {
+                  if (pxErrors.length < 20) pxErrors.push('att body ' + t.slice(0, 300));
+                }, function () { /* 諦める */ });
+              } catch (e) { /* 諦める */ }
+            }
             return res;
           }, function (err) {
             if (pxErrors.length < 20) pxErrors.push('att fetch failed ' + originalUrl.slice(0, 200) + ' ' + String(err).slice(0, 120));
@@ -885,7 +892,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.18';
+      buildLine.textContent = 'KPX-20261215.19';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
