@@ -1,4 +1,4 @@
-// KPX-20261215.04
+// KPX-20261215.05
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -133,7 +133,36 @@
         var originalUrl = (typeof Request !== 'undefined' && input instanceof Request)
           ? input.url : String(input);
         var promise;
-        if (typeof Request !== 'undefined' && input instanceof Request) {
+        var streamBody = (init && typeof ReadableStream !== 'undefined' &&
+          init.body instanceof ReadableStream) ||
+          (typeof Request !== 'undefined' && input instanceof Request && input.body &&
+            typeof ReadableStream !== 'undefined' && input.body instanceof ReadableStream &&
+            (!init || init.body === undefined));
+        if (streamBody) {
+          // YouTube SABR等のストリーム本文は、URLを付け替えると
+          // ReadableStream uploading is not supported で落ちるのでバッファ化する
+          var source = (init && init.body instanceof ReadableStream)
+            ? new Response(init.body).arrayBuffer()
+            : input.clone().arrayBuffer();
+          promise = source.then(function (buf) {
+            var nextInit = {};
+            if (init) {
+              for (var k in init) nextInit[k] = init[k];
+            }
+            if (typeof Request !== 'undefined' && input instanceof Request) {
+              nextInit.method = nextInit.method || input.method;
+              if (!nextInit.headers) {
+                nextInit.headers = {};
+                input.headers.forEach(function (v, k) { nextInit.headers[k] = v; });
+              }
+              nextInit.body = buf;
+              return rawFetch(toProxy(input.url), nextInit);
+            }
+            nextInit.body = buf;
+            delete nextInit.duplex;
+            return rawFetch(toProxy(input), nextInit);
+          });
+        } else if (typeof Request !== 'undefined' && input instanceof Request) {
           var nu = toProxy(input.url);
           if (nu !== input.url) input = new Request(nu, input);
           promise = rawFetch(input, init);
