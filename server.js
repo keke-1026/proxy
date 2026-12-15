@@ -25,7 +25,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.11';
+const BUILD = 'KPX-20261215.12';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -157,7 +157,9 @@ function sendPage(res, status, title, body, req) {
   body.dark-mode { background: #121212; color: #eee; }
   .material-symbols-outlined { font-size: 18px; vertical-align: middle; }
   button, input, select { font-family: inherit; font-weight: 300; outline: none; }
-  .hub { padding: 28px 50px 18px; box-sizing: border-box; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .hub { padding: 24px 40px 14px; box-sizing: border-box; display: grid; grid-template-columns: minmax(0,1fr) 320px; grid-template-rows: auto minmax(0,1fr) auto; column-gap: 44px; height: 100dvh; overflow: hidden; }
+  .hub-header, .hub-footer, .build-line { grid-column: 1 / -1; }
+  @media (max-width: 800px) { .hub { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto minmax(0,1fr) auto; } .hub-header, .hub-footer, .build-line { grid-column: 1; } }
   @media (max-width: 600px) { .hub { padding: 18px 22px 12px; } }
   .hub-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
   h1 { font-weight: 300; font-size: 24px; margin: 0; letter-spacing: 2px; }
@@ -179,7 +181,7 @@ function sendPage(res, status, title, body, req) {
   .vermenu { margin-top: 10px; font-size: 14px; }
   .vermenu summary { cursor: pointer; opacity: 0.8; }
   .vermenu a { display: block; color: inherit; text-decoration: underline; padding: 4px 0 4px 16px; font-size: 14px; }
-  .history-area { max-width: 560px; margin-bottom: 14px; min-height: 0; overflow-y: auto; }
+  .history-area { min-height: 0; overflow-y: auto; }
   .history-head { display: flex; justify-content: space-between; align-items: center; }
   .history-list { display: flex; flex-direction: column; }
   .history-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eee; }
@@ -401,7 +403,7 @@ function renderHome(req, res, current) {
     <div class="footer-text">&copy; 2026 keke</div>
   </div>
 </div>
-<div style="margin-top:24px;font-size:11px;color:#999;">build ${BUILD}</div>
+<div class="build-line" style="margin-top:10px;font-size:11px;color:#999;">${BUILD}</div>
 <script src="/__home.js"></script>`,
     req
   );

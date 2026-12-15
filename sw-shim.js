@@ -1,4 +1,4 @@
-// KPX-20261215.11
+// KPX-20261215.12
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -73,7 +73,7 @@
   // 再読み込み時はサーバー側フォールバックがプロキシURLに戻して再びここを通る。
   try {
     var initialProxy = parseProxyPath(location.pathname);
-    if (initialProxy && window.top === window) {
+    if (initialProxy && initialProxy.rest !== '/' && window.top === window) {
       History.prototype.replaceState.call(
         history, history.state, '',
         initialProxy.rest + location.search + location.hash
@@ -208,6 +208,15 @@
           promise = promise.then(function (res) {
             pxVideoLog.push('video fetch ' + res.status + ' ' + (Date.now() - videoStart) + 'ms');
             if (pxVideoLog.length > 10) pxVideoLog.shift();
+            try {
+              res.clone().arrayBuffer().then(function (buf) {
+                pxVideoLog.push('video body ' + buf.byteLength + ' bytes ' + (Date.now() - videoStart) + 'ms');
+                if (pxVideoLog.length > 10) pxVideoLog.shift();
+              }, function (err) {
+                pxVideoLog.push('video body failed ' + (Date.now() - videoStart) + 'ms ' + String(err).slice(0, 120));
+                if (pxVideoLog.length > 10) pxVideoLog.shift();
+              });
+            } catch (e) { /* cloneできない場合は諦める */ }
             return res;
           }, function (err) {
             pxVideoLog.push('video fetch failed ' + (Date.now() - videoStart) + 'ms ' + String(err).slice(0, 120));
@@ -372,7 +381,8 @@
         try {
           var u = new URL(String(url), location.href);
           var p = parseProxyPath(u.pathname);
-          if (p) return orig.call(this, state, title, p.rest + u.search + u.hash);
+          if (p && p.rest !== '/') return orig.call(this, state, title, p.rest + u.search + u.hash);
+          if (p) return orig.call(this, state, title, u.pathname + u.search + u.hash);
           var up = upstream();
           if (up && u.origin === up.origin) {
             return orig.call(this, state, title, u.pathname + u.search + u.hash);
@@ -856,15 +866,21 @@
       var p = upstream();
       if (!p || !document.body) return;
       var host = document.createElement('div');
-      host.style.cssText = 'position:fixed;right:12px;top:12px;z-index:2147483647;';
+      var savedTop = null;
+      try {
+        var ls = (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage;
+        savedTop = parseFloat(ls.getItem('px-panel-top'));
+      } catch (e) {}
+      var initialTop = isFinite(savedTop) ? savedTop : Math.round(window.innerHeight * 0.62);
+      host.style.cssText = 'position:fixed;right:0;top:' + initialTop + 'px;z-index:2147483647;';
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       var style = document.createElement('style');
       style.textContent =
         ':host{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:300}' +
-        '.wrap{display:flex;flex-direction:column;align-items:flex-end;gap:8px}' +
-        '.handle{width:44px;height:44px;border-radius:50%;border:1px solid rgba(0,0,0,.08);background:rgba(120,120,120,.35);color:#fff;cursor:pointer;font-size:17px;padding:0;backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.18)}' +
-        '.panel{display:none;width:250px;max-height:calc(100vh - 76px);overflow:auto;background:rgba(255,255,255,.97);border:1px solid #ddd;border-radius:16px;padding:14px 16px;color:#333;box-shadow:0 8px 28px rgba(0,0,0,.14)}' +
-        '.wrap.open .panel{display:block}' +
+        '.wrap{display:flex;align-items:center;transform:translateX(calc(100% - 20px));transition:transform .25s ease}' +
+        '.wrap.open{transform:translateX(0)}' +
+        '.handle{touch-action:none;width:20px;height:64px;border:1px solid #ddd;border-right:none;border-radius:10px 0 0 10px;background:rgba(255,255,255,.92);color:#333;cursor:pointer;font-size:14px;padding:0;flex:none}' +
+        '.panel{width:230px;max-height:calc(100vh - 24px);overflow:auto;background:rgba(255,255,255,.97);border:1px solid #ddd;border-right:none;border-radius:12px 0 0 12px;padding:14px 16px;color:#333;box-shadow:0 8px 28px rgba(0,0,0,.14)}' +
         '.url{width:100%;box-sizing:border-box;border:none;border-bottom:1px solid #ccc;background:transparent;color:inherit;font:inherit;font-size:13px;padding:4px 2px;outline:none;margin-bottom:10px}' +
         '.url:focus{border-bottom:1px solid #333}' +
         '.title{font-size:14px;letter-spacing:2px;margin-bottom:10px}' +
@@ -873,6 +889,7 @@
         '.item:disabled{opacity:.4;cursor:default;text-decoration:none}' +
         '.label{font-size:11px;opacity:.5;margin:10px 0 2px}' +
         '@media (prefers-color-scheme: dark){' +
+        '.handle{background:rgba(18,18,18,.92);color:#eee;border-color:#333}' +
         '.panel{background:rgba(18,18,18,.97);color:#eee;border-color:#333}' +
         '.url{border-bottom-color:#555}.url:focus{border-bottom-color:#eee}' +
         '}';
@@ -881,10 +898,34 @@
       wrap.className = 'wrap';
       var handle = document.createElement('button');
       handle.className = 'handle';
-      handle.textContent = '\u25cb';
+      handle.textContent = '\u2039';
       handle.setAttribute('aria-label', 'メニューを開く');
-      handle.addEventListener('click', function () {
-        wrap.classList.toggle('open');
+      var drag = null;
+      handle.addEventListener('pointerdown', function (e) {
+        drag = { startY: e.clientY, startTop: host.offsetTop, moved: false };
+        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      handle.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        var dy = e.clientY - drag.startY;
+        if (Math.abs(dy) > 6) drag.moved = true;
+        if (drag.moved) {
+          var top = Math.max(0, Math.min(window.innerHeight - 64, drag.startTop + dy));
+          host.style.top = top + 'px';
+        }
+      });
+      handle.addEventListener('pointerup', function () {
+        if (!drag) return;
+        if (drag.moved) {
+          try {
+            var ls2 = (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage;
+            ls2.setItem('px-panel-top', String(host.offsetTop));
+          } catch (err) {}
+        } else {
+          var open = wrap.classList.toggle('open');
+          handle.textContent = open ? '\u203a' : '\u2039';
+        }
+        drag = null;
       });
       wrap.appendChild(handle);
       var panel = document.createElement('div');
@@ -1076,7 +1117,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.11';
+      buildLine.textContent = 'KPX-20261215.12';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
