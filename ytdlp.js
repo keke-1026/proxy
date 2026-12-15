@@ -1,9 +1,11 @@
-// KPX-20261215.24
+// KPX-20261215.25
 'use strict';
 // ホームのツール置き場: yt-dlp で情報取得とダウンロード。
 // バイナリは start.sh が /tmp/yt-dlp に置く。なければ 503。
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const BIN = process.env.YTDLP_BIN || '/tmp/yt-dlp';
 
@@ -86,37 +88,40 @@ function mount(app, sendError) {
     if (!url) return sendError(res, 400, 'URLが正しくありません。');
     if (!/^[\w+.\/-]+$/.test(format)) return sendError(res, 400, 'フォーマット指定が正しくありません。');
     const name = String(req.query.name || 'download.mkv').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'download.mkv';
-    const child = spawn(BIN, [...baseArgs(), '-f', format, '--merge-output-format', 'mkv', '-o', '-', '--', url],
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'px-yt-'));
+    const outTpl = path.join(dir, 'out.%(ext)s');
+    const child = spawn(BIN, [...baseArgs(), '-f', format, '--merge-output-format', 'mkv', '-o', outTpl, '--', url],
       { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
-    let started = false;
     child.stderr.on('data', (d) => { err += d; });
-    child.stdout.on('data', (d) => {
-      if (!started) {
-        started = true;
-        res.set({
-          'content-type': 'application/octet-stream',
-          'content-disposition': `attachment; filename="${name}"`,
-          'cache-control': 'private, no-store',
-        });
-      }
-      res.write(d);
-    });
-    child.on('error', (e) => {
-      if (!started) sendError(res, 502, 'yt-dlp を起動できませんでした: ' + e.message);
-      else res.destroy();
-    });
+    child.stdout.on('data', () => {});
+    const cleanup = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
+    child.on('error', (e) => { cleanup(); sendError(res, 502, 'yt-dlp を起動できませんでした: ' + e.message); });
     child.on('close', (code) => {
-      if (!started) {
+      let file = null;
+      try {
+        const files = fs.readdirSync(dir).filter((f) => f.startsWith('out.'));
+        if (files.length) file = path.join(dir, files[0]);
+      } catch {}
+      if (code !== 0 || !file) {
         const last = err.trim().split('\n').filter(Boolean).pop() || '';
-        sendError(res, 502, 'ダウンロードできませんでした: ' + last.slice(0, 300));
-      } else if (code !== 0 && !res.writableEnded) {
-        res.destroy();
-      } else if (!res.writableEnded) {
-        res.end();
+        cleanup();
+        return sendError(res, 502, 'ダウンロードできませんでした: ' + last.slice(0, 300));
       }
+      const ext = path.extname(file) || '.mkv';
+      const dlName = name.replace(/\.[^.]*$/, '') + ext;
+      res.set({
+        'content-type': 'application/octet-stream',
+        'content-disposition': `attachment; filename="${dlName}"`,
+        'content-length': fs.statSync(file).size,
+        'cache-control': 'private, no-store',
+      });
+      const stream = fs.createReadStream(file);
+      stream.pipe(res);
+      stream.on('close', cleanup);
+      res.on('close', cleanup);
     });
-    res.on('close', () => { if (!res.writableFinished) child.kill('SIGKILL'); });
+    res.on('close', () => { if (!res.writableFinished && child.exitCode === null) child.kill('SIGKILL'); });
   });
 }
 
