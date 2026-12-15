@@ -203,7 +203,7 @@
         } else {
           promise = rawFetch(toProxy(input), init);
         }
-        if (/\/att\/|jnn|botguard|GenerateIT/i.test(originalUrl)) {
+        if (/\/att\/|jnn|botguard|GenerateIT|youtubei/i.test(originalUrl)) {
           promise = promise.then(function (res) {
             if (pxErrors.length < 20) pxErrors.push('att fetch ' + res.status + ' ' + originalUrl.slice(0, 200));
             return res;
@@ -276,7 +276,7 @@
     XMLHttpRequest.prototype.open = function (method, url) {
       var args = Array.prototype.slice.call(arguments);
       args[1] = toProxy(url);
-      if (/\/att\/|jnn|botguard|GenerateIT/i.test(String(url))) {
+      if (/\/att\/|jnn|botguard|GenerateIT|youtubei/i.test(String(url))) {
         var xhr = this;
         this.addEventListener('loadend', function () {
           if (pxErrors.length < 20) pxErrors.push('att xhr ' + xhr.status + ' ' + String(url).slice(0, 200));
@@ -581,6 +581,17 @@
       }, true);
     });
   }
+
+  // Worker生成を記録（BotGuard切り分け用）
+  guard(function () {
+    var OrigWorker = window.Worker;
+    if (!OrigWorker) return;
+    window.Worker = function (url, options) {
+      if (pxErrors.length < 20) pxErrors.push('worker ' + String(url).slice(0, 200));
+      return new OrigWorker(url, options);
+    };
+    window.Worker.prototype = OrigWorker.prototype;
+  });
 
   // Service Worker はプロキシ全体の通信を横取りして壊すので登録を拒否する
   guard(function () {
