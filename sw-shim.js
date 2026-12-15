@@ -1,4 +1,4 @@
-// build 20261215-1
+// KPX-20261215.04
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -775,6 +775,24 @@
     };
   });
 
+  function videoState() {
+    try {
+      var v = document.querySelector('video');
+      if (!v) return [];
+      var buffered = [];
+      for (var i = 0; i < v.buffered.length; i++) {
+        buffered.push(v.buffered.start(i).toFixed(1) + '-' + v.buffered.end(i).toFixed(1));
+      }
+      return ['video state paused=' + v.paused + ' readyState=' + v.readyState +
+        ' networkState=' + v.networkState + ' currentTime=' + v.currentTime.toFixed(2) +
+        ' duration=' + v.duration + ' playbackRate=' + v.playbackRate +
+        ' muted=' + v.muted + ' buffered=[' + buffered.join(',') + ']' +
+        (v.error ? ' error=' + v.error.code : '')];
+    } catch (e) {
+      return [];
+    }
+  }
+
   // 右端の取っ手をタップすると出てくるパネル（共有リンク・バージョン切替・ホーム）
   guard(function () {
     if (window.top !== window) return;
@@ -993,7 +1011,7 @@
         rawFetch(CURRENT + '/__report', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ url: href, errors: pxErrors }),
+          body: JSON.stringify({ url: href, errors: pxErrors.concat(videoState()) }),
           credentials: 'same-origin',
         })
           .then(function (r) {
