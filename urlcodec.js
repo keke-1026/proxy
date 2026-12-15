@@ -1,4 +1,4 @@
-// KPX-20261215.21
+// KPX-20261215.22
 'use strict';
 // プロキシURLの形式:  /p/<base64url(オリジン)>/<パス>?<クエリ>
 //   例) https://example.com/a/b?x=1  →  /p/aHR0cHM6Ly9leGFtcGxlLmNvbQ/a/b?x=1

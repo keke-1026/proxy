@@ -26,7 +26,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.21';
+const BUILD = 'KPX-20261215.22';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -389,7 +389,8 @@ function renderHome(req, res, current) {
       <input type="password" id="ytdlp-key" placeholder="">
     </div>
     <div>
-      <button type="submit" class="join-btn">情報を取得</button>
+      <button type="submit" class="join-btn">最高画質でダウンロード</button>
+      <button type="button" class="join-btn" id="ytdlp-info-btn">情報を取得</button>
     </div>
   </form>
   <div id="ytdlp-result" style="margin-top:14px;font-size:14px;"></div>
@@ -558,6 +559,12 @@ const HOME_JS = String.raw`(function () {
     try { ytKey.value = localStorage.getItem('px-ytdlp-key') || ''; } catch (e) {}
     ytForm.addEventListener('submit', function (e) {
       e.preventDefault();
+      var url = document.getElementById('ytdlp-url').value.trim();
+      if (!url) return;
+      try { localStorage.setItem('px-ytdlp-key', ytKey.value); } catch (err) {}
+      location.href = '/__ytdlp/dl?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(ytKey.value);
+    });
+    document.getElementById('ytdlp-info-btn').addEventListener('click', function () {
       var url = document.getElementById('ytdlp-url').value.trim();
       var box = document.getElementById('ytdlp-result');
       if (!url) return;

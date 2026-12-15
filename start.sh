@@ -32,4 +32,11 @@ if [ ! -x /tmp/yt-dlp ]; then
   chmod +x /tmp/yt-dlp || true
 fi
 
+if [ ! -x /tmp/ffmpeg ]; then
+  echo "[start] ffmpeg をダウンロードします"
+  curl -fsSL -o /tmp/ffmpeg.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz || true
+  tar -xJf /tmp/ffmpeg.tar.xz -C /tmp --wildcards '*/ffmpeg' --strip-components=1 || true
+  chmod +x /tmp/ffmpeg || true
+fi
+
 exec node server.js

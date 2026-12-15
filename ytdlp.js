@@ -1,4 +1,4 @@
-// KPX-20261215.21
+// KPX-20261215.22
 'use strict';
 // ホームのツール置き場: yt-dlp で情報取得とダウンロード。
 // バイナリは start.sh が /tmp/yt-dlp に置く。なければ 503。
@@ -28,6 +28,7 @@ function baseArgs() {
   const args = ['--no-playlist', '--no-warnings', '--socket-timeout', '20'];
   const proxy = process.env.UPSTREAM_PROXY;
   if (proxy) args.push('--proxy', proxy);
+  if (fs.existsSync('/tmp/ffmpeg')) args.push('--ffmpeg-location', '/tmp/ffmpeg');
   return args;
 }
 
@@ -91,7 +92,7 @@ function mount(app, sendError) {
     if (!keyOk(req)) return sendError(res, 403, '鍵が違います。');
     if (!fs.existsSync(BIN)) return sendError(res, 503, 'yt-dlp がまだ用意できていません。');
     const url = validUrl(req.query.url);
-    const format = String(req.query.format || 'best');
+    const format = String(req.query.format || 'bestvideo+bestaudio/best');
     if (!url) return sendError(res, 400, 'URLが正しくありません。');
     if (!/^[\w+.\/-]+$/.test(format)) return sendError(res, 400, 'フォーマット指定が正しくありません。');
     const name = String(req.query.name || 'download').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'download';
@@ -100,7 +101,7 @@ function mount(app, sendError) {
       'content-disposition': `attachment; filename="${name}"`,
       'cache-control': 'private, no-store',
     });
-    const child = spawn(BIN, [...baseArgs(), '-f', format, '-o', '-', '--', url],
+    const child = spawn(BIN, [...baseArgs(), '-f', format, '--merge-output-format', 'mkv', '-o', '-', '--', url],
       { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d) => { err += d; });

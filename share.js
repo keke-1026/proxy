@@ -1,4 +1,4 @@
-// KPX-20261215.21
+// KPX-20261215.22
 'use strict';
 // 共有リンク: nanoid -> URL の対応を Firestore (shares コレクション) に保存する。
 // 短縮URLの形式は /<バージョン>/p/<nanoid>（現行は /p/<nanoid>）。
