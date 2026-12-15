@@ -1,4 +1,4 @@
-// KPX-20261215.05
+// KPX-20261215.06
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -200,7 +200,22 @@
           promise = rawFetch(toProxy(input), init);
         }
         if (/videoplayback|googlevideo/.test(originalUrl)) {
+          var retryOnce = function () {
+            // ストリーム本文はバッファ化済みなので再送できる。素のRequestはcloneで再送
+            if (typeof Request !== 'undefined' && input instanceof Request && !streamBody) {
+              return rawFetch(toProxy(input.url), init);
+            }
+            return promise;
+          };
           promise = promise.then(function (res) {
+            if (res.status >= 500) {
+              return retryOnce().then(function (res2) {
+                if (res2.status >= 400 && pxErrors.length < 20) {
+                  pxErrors.push('video fetch ' + res2.status + ' ' + originalUrl.slice(0, 200));
+                }
+                return res2;
+              });
+            }
             if (res.status >= 400 && pxErrors.length < 20) {
               pxErrors.push('video fetch ' + res.status + ' ' + originalUrl.slice(0, 200));
             }
