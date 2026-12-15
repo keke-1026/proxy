@@ -1,4 +1,4 @@
-// KPX-20261215.25
+// KPX-20261215.26
 'use strict';
 // ホームのツール置き場: yt-dlp で情報取得とダウンロード。
 // バイナリは start.sh が /tmp/yt-dlp に置く。なければ 503。
@@ -84,13 +84,13 @@ function mount(app, sendError) {
   app.get('/__ytdlp/dl', (req, res) => {
     if (!fs.existsSync(BIN)) return sendError(res, 503, 'yt-dlp がまだ用意できていません。');
     const url = validUrl(req.query.url);
-    const format = String(req.query.format || 'bestvideo+bestaudio/best');
+    const format = String(req.query.format || 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/bestvideo+bestaudio/best');
     if (!url) return sendError(res, 400, 'URLが正しくありません。');
-    if (!/^[\w+.\/-]+$/.test(format)) return sendError(res, 400, 'フォーマット指定が正しくありません。');
-    const name = String(req.query.name || 'download.mkv').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'download.mkv';
+    if (!/^[\w+.\/\[\]=-]+$/.test(format)) return sendError(res, 400, 'フォーマット指定が正しくありません。');
+    const name = String(req.query.name || 'download.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'download.mp4';
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'px-yt-'));
     const outTpl = path.join(dir, 'out.%(ext)s');
-    const child = spawn(BIN, [...baseArgs(), '-f', format, '--merge-output-format', 'mkv', '-o', outTpl, '--', url],
+    const child = spawn(BIN, [...baseArgs(), '-f', format, '--merge-output-format', 'mp4', '-o', outTpl, '--', url],
       { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d) => { err += d; });
@@ -108,7 +108,7 @@ function mount(app, sendError) {
         cleanup();
         return sendError(res, 502, 'ダウンロードできませんでした: ' + last.slice(0, 300));
       }
-      const ext = path.extname(file) || '.mkv';
+      const ext = path.extname(file) || '.mp4';
       const dlName = name.replace(/\.[^.]*$/, '') + ext;
       res.set({
         'content-type': 'application/octet-stream',
