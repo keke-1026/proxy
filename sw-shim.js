@@ -1,4 +1,4 @@
-// KPX-20261215.15
+// KPX-20261215.16
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -202,6 +202,15 @@
           promise = rawFetch(input, init);
         } else {
           promise = rawFetch(toProxy(input), init);
+        }
+        if (/\/att\/|jnn|botguard|GenerateIT/i.test(originalUrl)) {
+          promise = promise.then(function (res) {
+            if (pxErrors.length < 20) pxErrors.push('att fetch ' + res.status + ' ' + originalUrl.slice(0, 200));
+            return res;
+          }, function (err) {
+            if (pxErrors.length < 20) pxErrors.push('att fetch failed ' + originalUrl.slice(0, 200) + ' ' + String(err).slice(0, 120));
+            throw err;
+          });
         }
         if (/videoplayback|googlevideo/.test(originalUrl)) {
           var videoStart = Date.now();
@@ -1126,7 +1135,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.15';
+      buildLine.textContent = 'KPX-20261215.16';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
