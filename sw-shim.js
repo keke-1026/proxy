@@ -1,4 +1,4 @@
-// KPX-20261215.07
+// KPX-20261215.08
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -1069,6 +1069,10 @@
           .catch(function () { reportBtn.disabled = false; });
       });
       panel.appendChild(reportBtn);
+      var buildLine = document.createElement('div');
+      buildLine.textContent = 'KPX-20261215.08';
+      buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
+      panel.appendChild(buildLine);
       wrap.appendChild(handle);
       wrap.appendChild(panel);
       root.appendChild(wrap);

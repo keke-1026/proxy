@@ -25,7 +25,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.07';
+const BUILD = 'KPX-20261215.08';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -128,7 +128,9 @@ setInterval(() => {
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function sendPage(res, status, title, body) {
+function sendPage(res, status, title, body, req) {
+  const themeCookie = req ? /(?:^|;\s*)px-theme=(dark|light)/.exec(req.headers.cookie || '') : null;
+  const darkClass = themeCookie ? ' class="' + themeCookie[1] + '-mode"' : '';
   res
     .status(status)
     .set({
@@ -194,9 +196,12 @@ function sendPage(res, status, title, body) {
   .footer-text { font-size: 12px; line-height: 1.7; opacity: 0.8; }
   .footer-text a { color: inherit; }
   .footer-text ul { margin: 0; padding-left: 16px; }
+  @media (prefers-color-scheme: dark) {
+    body:not(.dark-mode):not(.light-mode) { background: #121212; color: #eee; }
+  }
 </style>
 </head>
-<body>
+<body${darkClass}>
 <div class="hub">
 ${body}
 </div>
@@ -358,7 +363,8 @@ function renderHome(req, res, current) {
   </div>
 </div>
 <div style="margin-top:24px;font-size:11px;color:#999;">build ${BUILD}</div>
-<script src="/__home.js"></script>`
+<script src="/__home.js"></script>`,
+    req
   );
 }
 
@@ -377,14 +383,17 @@ const HOME_JS = String.raw`(function () {
   }
   var savedTheme = null;
   try { savedTheme = localStorage.getItem('px-theme'); } catch (e) {}
-  applyTheme(savedTheme ? savedTheme === 'dark'
-    : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+  var initialDark = savedTheme ? savedTheme === 'dark'
+    : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  applyTheme(initialDark);
+  try { document.cookie = 'px-theme=' + (initialDark ? 'dark' : 'light') + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) {}
   var themeBtn = document.getElementById('theme-btn');
   if (themeBtn) {
     themeBtn.addEventListener('click', function () {
       var dark = !document.body.classList.contains('dark-mode');
       applyTheme(dark);
       try { localStorage.setItem('px-theme', dark ? 'dark' : 'light'); } catch (e) {}
+      try { document.cookie = 'px-theme=' + (dark ? 'dark' : 'light') + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) {}
     });
   }
 
