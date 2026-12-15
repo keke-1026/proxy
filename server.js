@@ -18,6 +18,7 @@ const { createProxyVersion } = require('./beta');
 const { createShare, getShare, createReport, listReports, SHARE_ID_RE } = require('./share');
 const upstream = require('./upstream');
 const { fixBrowserHeaders } = require('./headers');
+const ytdlp = require('./ytdlp');
 
 const gzip = promisify(zlib.gzip);
 
@@ -25,7 +26,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.20';
+const BUILD = 'KPX-20261215.21';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -316,6 +317,9 @@ app.get('/__qr', async (req, res) => {
   }
 });
 
+app.use('/__ytdlp', express.json({ limit: '4kb' }));
+ytdlp.mount(app, sendError);
+
 // ホーム画面（現行 / ベータ版 / 旧バージョン共通。current が今いるバージョン）
 function renderHome(req, res, current) {
   const versions = [
@@ -370,6 +374,25 @@ function renderHome(req, res, current) {
       <button type="submit" class="join-btn">お気に入りに追加</button>
     </div>
   </form>
+</div>
+<div class="history-area">
+  <div class="history-head">
+    <h2>ツール</h2>
+  </div>
+  <form id="ytdlp-form" class="creation-area" style="margin: 0;">
+    <div class="input-group">
+      <label class="input-label" for="ytdlp-url">yt-dlp URL</label>
+      <input type="text" id="ytdlp-url" placeholder="https://www.youtube.com/watch?v=...">
+    </div>
+    <div class="input-group">
+      <label class="input-label" for="ytdlp-key">鍵（必要な場合）</label>
+      <input type="password" id="ytdlp-key" placeholder="">
+    </div>
+    <div>
+      <button type="submit" class="join-btn">情報を取得</button>
+    </div>
+  </form>
+  <div id="ytdlp-result" style="margin-top:14px;font-size:14px;"></div>
 </div>
 <div class="hub-footer">
   <div class="footer-section">
@@ -527,6 +550,54 @@ const HOME_JS = String.raw`(function () {
   document.querySelectorAll('button[data-go]').forEach(function (b) {
     b.addEventListener('click', function () { go(b.getAttribute('data-go')); });
   });
+
+  // yt-dlp ツール
+  var ytForm = document.getElementById('ytdlp-form');
+  if (ytForm) {
+    var ytKey = document.getElementById('ytdlp-key');
+    try { ytKey.value = localStorage.getItem('px-ytdlp-key') || ''; } catch (e) {}
+    ytForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var url = document.getElementById('ytdlp-url').value.trim();
+      var box = document.getElementById('ytdlp-result');
+      if (!url) return;
+      try { localStorage.setItem('px-ytdlp-key', ytKey.value); } catch (err) {}
+      box.textContent = '取得中...';
+      fetch('/__ytdlp/info', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-px-key': ytKey.value },
+        body: JSON.stringify({ url: url }),
+      }).then(function (r) {
+        return r.text().then(function (t) {
+          var j = null;
+          try { j = JSON.parse(t); } catch (e) {}
+          return { ok: r.ok, j: j, status: r.status };
+        });
+      }).then(function (r) {
+        box.textContent = '';
+        if (!r.ok || !r.j) { box.textContent = '取得できませんでした（' + r.status + '）。鍵やURLを確認してね。'; return; }
+        var title = document.createElement('div');
+        title.textContent = r.j.title + (r.j.uploader ? ' / ' + r.j.uploader : '');
+        box.appendChild(title);
+        (r.j.formats || []).forEach(function (f) {
+          var row = document.createElement('div');
+          row.style.marginTop = '6px';
+          var a = document.createElement('a');
+          var name = (r.j.title || 'download').replace(/[^\w.-]+/g, '_').slice(0, 60) + '.' + (f.ext || 'bin');
+          a.href = '/__ytdlp/dl?url=' + encodeURIComponent(url) + '&format=' + encodeURIComponent(f.id) +
+            '&name=' + encodeURIComponent(name) + '&key=' + encodeURIComponent(ytKey.value);
+          a.textContent = 'DL ' + f.id + ' ' + (f.resolution || '') + ' ' + (f.ext || '') + ' ' + (f.note || '');
+          row.appendChild(a);
+          if (f.filesize) {
+            var size = document.createElement('span');
+            size.textContent = ' (' + Math.round(f.filesize / 1048576) + ' MB)';
+            row.appendChild(size);
+          }
+          box.appendChild(row);
+        });
+      }).catch(function () { box.textContent = '取得できませんでした。'; });
+    });
+  }
 })();
 `;
 

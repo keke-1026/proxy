@@ -26,4 +26,10 @@ if [ -n "$WG_CONFIG" ]; then
   echo "[start] wireproxy 起動（上流は固定IP経由）"
 fi
 
+if [ ! -x /tmp/yt-dlp ]; then
+  echo "[start] yt-dlp をダウンロードします"
+  curl -fsSL -o /tmp/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux || true
+  chmod +x /tmp/yt-dlp || true
+fi
+
 exec node server.js
