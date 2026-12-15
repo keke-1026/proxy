@@ -1,4 +1,4 @@
-// KPX-20261215.22
+// KPX-20261215.23
 'use strict';
 // バージョン付きプロキシの工場: createProxyVersion(deps, { prefix, shimFile, features })
 //

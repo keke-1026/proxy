@@ -1,19 +1,11 @@
-// KPX-20261215.22
+// KPX-20261215.23
 'use strict';
 // ホームのツール置き場: yt-dlp で情報取得とダウンロード。
 // バイナリは start.sh が /tmp/yt-dlp に置く。なければ 503。
-// REPORT_KEY が設定されているときは鍵（x-px-key ヘッダ or key クエリ）が要る。
 const { spawn } = require('child_process');
 const fs = require('fs');
 
 const BIN = process.env.YTDLP_BIN || '/tmp/yt-dlp';
-
-function keyOk(req) {
-  const key = process.env.REPORT_KEY;
-  if (!key) return true;
-  const given = req.headers['x-px-key'] || req.query.key || (req.body && req.body.key) || '';
-  return given === key;
-}
 
 function validUrl(v) {
   try {
@@ -69,7 +61,6 @@ function pickFormats(info) {
 
 function mount(app, sendError) {
   app.post('/__ytdlp/info', async (req, res) => {
-    if (!keyOk(req)) return sendError(res, 403, '鍵が違います。');
     if (!fs.existsSync(BIN)) return sendError(res, 503, 'yt-dlp がまだ用意できていません。');
     const url = validUrl(req.body && req.body.url);
     if (!url) return sendError(res, 400, 'URLが正しくありません。');
@@ -89,7 +80,6 @@ function mount(app, sendError) {
   });
 
   app.get('/__ytdlp/dl', (req, res) => {
-    if (!keyOk(req)) return sendError(res, 403, '鍵が違います。');
     if (!fs.existsSync(BIN)) return sendError(res, 503, 'yt-dlp がまだ用意できていません。');
     const url = validUrl(req.query.url);
     const format = String(req.query.format || 'bestvideo+bestaudio/best');

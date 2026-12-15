@@ -26,7 +26,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.22';
+const BUILD = 'KPX-20261215.23';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -375,6 +375,24 @@ function renderHome(req, res, current) {
     </div>
   </form>
 </div>
+<div class="hub-footer">
+  <div class="footer-section">
+    <div class="footer-text">
+      <a href="/tools">ツール</a>　<a href="https://github.com/keke-1026/proxy">GitHub</a>　<a href="https://github.com/keke-1026">作者（keke）</a>　&copy; 2026 keke
+    </div>
+  </div>
+</div>
+<div class="build-line" style="margin-top:10px;font-size:11px;color:#999;">${BUILD}</div>
+<script src="/__home.js"></script>`,
+    req
+  );
+}
+
+app.get('/tools', (req, res) => {
+  sendPage(res, 200, 'ツール - keke pro-xyz', `<div class="hub-header">
+  <h1>ツール</h1>
+  <button type="button" class="action-btn" id="theme-btn" aria-label="ダークモード切替"><span class="material-symbols-outlined" id="theme-icon">dark_mode</span></button>
+</div>
 <div class="history-area">
   <div class="history-head">
     <h2>ツール</h2>
@@ -383,10 +401,6 @@ function renderHome(req, res, current) {
     <div class="input-group">
       <label class="input-label" for="ytdlp-url">yt-dlp URL</label>
       <input type="text" id="ytdlp-url" placeholder="https://www.youtube.com/watch?v=...">
-    </div>
-    <div class="input-group">
-      <label class="input-label" for="ytdlp-key">鍵（必要な場合）</label>
-      <input type="password" id="ytdlp-key" placeholder="">
     </div>
     <div>
       <button type="submit" class="join-btn">最高画質でダウンロード</button>
@@ -397,16 +411,12 @@ function renderHome(req, res, current) {
 </div>
 <div class="hub-footer">
   <div class="footer-section">
-    <div class="footer-text">
-      <a href="https://github.com/keke-1026/proxy">GitHub</a>　<a href="https://github.com/keke-1026">作者（keke）</a>　&copy; 2026 keke
-    </div>
+    <div class="footer-text"><a href="/">ホームへ戻る</a></div>
   </div>
 </div>
 <div class="build-line" style="margin-top:10px;font-size:11px;color:#999;">${BUILD}</div>
-<script src="/__home.js"></script>`,
-    req
-  );
-}
+<script src="/__home.js"></script>`, req);
+});
 
 app.get('/', (req, res) => renderHome(req, res, { label: '現行', go: '/go' }));
 app.get('/sw/', (req, res) => renderHome(req, res, { label: 'SWベータ', go: '/sw/go' }));
@@ -555,24 +565,20 @@ const HOME_JS = String.raw`(function () {
   // yt-dlp ツール
   var ytForm = document.getElementById('ytdlp-form');
   if (ytForm) {
-    var ytKey = document.getElementById('ytdlp-key');
-    try { ytKey.value = localStorage.getItem('px-ytdlp-key') || ''; } catch (e) {}
     ytForm.addEventListener('submit', function (e) {
       e.preventDefault();
       var url = document.getElementById('ytdlp-url').value.trim();
       if (!url) return;
-      try { localStorage.setItem('px-ytdlp-key', ytKey.value); } catch (err) {}
-      location.href = '/__ytdlp/dl?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(ytKey.value);
+      location.href = '/__ytdlp/dl?url=' + encodeURIComponent(url);
     });
     document.getElementById('ytdlp-info-btn').addEventListener('click', function () {
       var url = document.getElementById('ytdlp-url').value.trim();
       var box = document.getElementById('ytdlp-result');
       if (!url) return;
-      try { localStorage.setItem('px-ytdlp-key', ytKey.value); } catch (err) {}
       box.textContent = '取得中...';
       fetch('/__ytdlp/info', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-px-key': ytKey.value },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ url: url }),
       }).then(function (r) {
         return r.text().then(function (t) {
@@ -582,7 +588,7 @@ const HOME_JS = String.raw`(function () {
         });
       }).then(function (r) {
         box.textContent = '';
-        if (!r.ok || !r.j) { box.textContent = '取得できませんでした（' + r.status + '）。鍵やURLを確認してね。'; return; }
+        if (!r.ok || !r.j) { box.textContent = '取得できませんでした（' + r.status + '）。URLを確認してね。'; return; }
         var title = document.createElement('div');
         title.textContent = r.j.title + (r.j.uploader ? ' / ' + r.j.uploader : '');
         box.appendChild(title);
@@ -592,7 +598,7 @@ const HOME_JS = String.raw`(function () {
           var a = document.createElement('a');
           var name = (r.j.title || 'download').replace(/[^\w.-]+/g, '_').slice(0, 60) + '.' + (f.ext || 'bin');
           a.href = '/__ytdlp/dl?url=' + encodeURIComponent(url) + '&format=' + encodeURIComponent(f.id) +
-            '&name=' + encodeURIComponent(name) + '&key=' + encodeURIComponent(ytKey.value);
+            '&name=' + encodeURIComponent(name);
           a.textContent = 'DL ' + f.id + ' ' + (f.resolution || '') + ' ' + (f.ext || '') + ' ' + (f.note || '');
           row.appendChild(a);
           if (f.filesize) {
