@@ -1,4 +1,4 @@
-// KPX-20261215.10
+// KPX-20261215.11
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -9,6 +9,7 @@
   var FONT_EXT = /\.(?:woff2?|ttf|otf|eot)$/i;
   var rawFetch = window.fetch ? window.fetch.bind(window) : null;
   var pxErrors = [];
+  var pxVideoLog = [];
   window.addEventListener('error', function (e) {
     if (pxErrors.length >= 20) return;
     if (e && e.message) { pxErrors.push(String(e.message).slice(0, 500)); return; }
@@ -173,6 +174,16 @@
           promise = rawFetch(toProxy(input), init);
         }
         if (/videoplayback|googlevideo/.test(originalUrl)) {
+          var videoStart = Date.now();
+          promise = promise.then(function (res) {
+            pxVideoLog.push('video fetch ' + res.status + ' ' + (Date.now() - videoStart) + 'ms');
+            if (pxVideoLog.length > 10) pxVideoLog.shift();
+            return res;
+          }, function (err) {
+            pxVideoLog.push('video fetch failed ' + (Date.now() - videoStart) + 'ms ' + String(err).slice(0, 120));
+            if (pxVideoLog.length > 10) pxVideoLog.shift();
+            throw err;
+          });
           var retryOnce = function () {
             if (retryRequest) return retryRequest();
             return rawFetch(toProxy(originalUrl), init);
@@ -783,7 +794,7 @@
         rawFetch(CURRENT + '/__report', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ url: href, errors: pxErrors.concat(videoState()) }),
+          body: JSON.stringify({ url: href, errors: pxErrors.concat(pxVideoLog, videoState()) }),
           credentials: 'same-origin',
         })
           .then(function (r) {
@@ -798,7 +809,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.08';
+      buildLine.textContent = 'KPX-20261215.11';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
