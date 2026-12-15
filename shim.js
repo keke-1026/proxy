@@ -1,4 +1,4 @@
-// KPX-20261215.17
+// KPX-20261215.18
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -173,7 +173,7 @@
         } else {
           promise = rawFetch(toProxy(input), init);
         }
-        if (/\/att\/|jnn|botguard|GenerateIT/i.test(originalUrl)) {
+        if (/\/att\/|jnn|botguard|GenerateIT|youtubei/i.test(originalUrl)) {
           promise = promise.then(function (res) {
             if (pxErrors.length < 20) pxErrors.push('att fetch ' + res.status + ' ' + originalUrl.slice(0, 200));
             return res;
@@ -246,7 +246,7 @@
     XMLHttpRequest.prototype.open = function (method, url) {
       var args = Array.prototype.slice.call(arguments);
       args[1] = toProxy(url);
-      if (/\/att\/|jnn|botguard|GenerateIT/i.test(String(url))) {
+      if (/\/att\/|jnn|botguard|GenerateIT|youtubei/i.test(String(url))) {
         var xhr = this;
         this.addEventListener('loadend', function () {
           if (pxErrors.length < 20) pxErrors.push('att xhr ' + xhr.status + ' ' + String(url).slice(0, 200));
@@ -502,6 +502,17 @@
       }, true);
     });
   }
+
+  // Worker生成を記録（BotGuard切り分け用）
+  guard(function () {
+    var OrigWorker = window.Worker;
+    if (!OrigWorker) return;
+    window.Worker = function (url, options) {
+      if (pxErrors.length < 20) pxErrors.push('worker ' + String(url).slice(0, 200));
+      return new OrigWorker(url, options);
+    };
+    window.Worker.prototype = OrigWorker.prototype;
+  });
 
   // Service Worker
   // 上流サイトが登録した Service Worker は、プロキシ全体(同じオリジン)の通信を横取りして壊してしまうので、
@@ -874,7 +885,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.17';
+      buildLine.textContent = 'KPX-20261215.18';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
