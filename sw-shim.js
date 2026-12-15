@@ -1,4 +1,4 @@
-// KPX-20261215.14
+// KPX-20261215.15
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -210,7 +210,16 @@
             if (pxVideoLog.length > 10) pxVideoLog.shift();
             try {
               res.clone().arrayBuffer().then(function (buf) {
-                pxVideoLog.push('video body ' + buf.byteLength + ' bytes ' + (Date.now() - videoStart) + 'ms');
+                var line = 'video body ' + buf.byteLength + ' bytes ' + (Date.now() - videoStart) + 'ms';
+                if (buf.byteLength > 0 && buf.byteLength < 1024) {
+                  var bytes = new Uint8Array(buf);
+                  var text = '';
+                  for (var i = 0; i < bytes.length; i++) {
+                    text += (bytes[i] >= 32 && bytes[i] < 127) ? String.fromCharCode(bytes[i]) : '.';
+                  }
+                  line += ' [' + text.slice(0, 300) + ']';
+                }
+                pxVideoLog.push(line);
                 if (pxVideoLog.length > 10) pxVideoLog.shift();
               }, function (err) {
                 pxVideoLog.push('video body failed ' + (Date.now() - videoStart) + 'ms ' + String(err).slice(0, 120));
@@ -1117,7 +1126,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.14';
+      buildLine.textContent = 'KPX-20261215.15';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
