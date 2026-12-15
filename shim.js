@@ -1,4 +1,4 @@
-// KPX-20261215.06
+// KPX-20261215.07
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -133,6 +133,7 @@
         var originalUrl = (typeof Request !== 'undefined' && input instanceof Request)
           ? input.url : String(input);
         var promise;
+        var retryRequest = null;
         var streamBody = (init && typeof ReadableStream !== 'undefined' &&
           init.body instanceof ReadableStream) ||
           (typeof Request !== 'undefined' && input instanceof Request && input.body &&
@@ -156,11 +157,13 @@
                 input.headers.forEach(function (v, k) { nextInit.headers[k] = v; });
               }
               nextInit.body = buf;
-              return rawFetch(toProxy(input.url), nextInit);
+              retryRequest = function () { return rawFetch(toProxy(input.url), nextInit); };
+              return retryRequest();
             }
             nextInit.body = buf;
             delete nextInit.duplex;
-            return rawFetch(toProxy(input), nextInit);
+            retryRequest = function () { return rawFetch(toProxy(input), nextInit); };
+            return retryRequest();
           });
         } else if (typeof Request !== 'undefined' && input instanceof Request) {
           var nu = toProxy(input.url);
@@ -171,11 +174,8 @@
         }
         if (/videoplayback|googlevideo/.test(originalUrl)) {
           var retryOnce = function () {
-            // ストリーム本文はバッファ化済みなので再送できる。素のRequestはcloneで再送
-            if (typeof Request !== 'undefined' && input instanceof Request && !streamBody) {
-              return rawFetch(toProxy(input.url), init);
-            }
-            return promise;
+            if (retryRequest) return retryRequest();
+            return rawFetch(toProxy(originalUrl), init);
           };
           promise = promise.then(function (res) {
             if (res.status >= 500) {
