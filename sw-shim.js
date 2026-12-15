@@ -58,8 +58,26 @@
 
   function upstreamHref() {
     var p = parseProxyPath(location.pathname);
-    return p ? p.origin + p.rest + location.search : null;
+    if (p) return p.origin + p.rest + location.search;
+    if (rememberedUpstream) {
+      return rememberedUpstream.origin + location.pathname + location.search;
+    }
+    return null;
   }
+
+  // アドレスバーからプロキシ用プレフィックスを外し、サイトのルーターに
+  // 本来のパス（/directory など）を見せる。location の各プロパティは
+  // unforgeable で偽装できないため、実URLそのものを付け替える。
+  // 再読み込み時はサーバー側フォールバックがプロキシURLに戻して再びここを通る。
+  try {
+    var initialProxy = parseProxyPath(location.pathname);
+    if (initialProxy && window.top === window) {
+      History.prototype.replaceState.call(
+        history, history.state, '',
+        initialProxy.rest + location.search + location.hash
+      );
+    }
+  } catch (e) { /* 諦める */ }
 
   function toProxy(input, asset) {
     try {
@@ -276,28 +294,23 @@
     guard(function () {
       var orig = History.prototype[name];
       var patched = function (state, title, url) {
-        return orig.call(this, state, title, url == null ? url : toProxy(url));
+        if (url == null) return orig.call(this, state, title, url);
+        try {
+          var u = new URL(String(url), location.href);
+          var p = parseProxyPath(u.pathname);
+          if (p) return orig.call(this, state, title, p.rest + u.search + u.hash);
+          var up = upstream();
+          if (up && u.origin === up.origin) {
+            return orig.call(this, state, title, u.pathname + u.search + u.hash);
+          }
+        } catch (e) { /* そのまま渡す */ }
+        return orig.call(this, state, title, url);
       };
       History.prototype[name] = patched;
       history[name] = patched;
     });
   });
 
-  // サイト側がアドレスバーを上流パス（/results など）に書き換えてしまったら、
-  // プロキシ経由のURLに戻す。再読み込みや相対URLの基準が壊れるのを防ぐ。
-  guard(function () {
-    if (window.top !== window) return;
-    setInterval(function () {
-      try {
-        if (!rememberedUpstream) return;
-        if (parseProxyPath(location.pathname)) return;
-        if (location.pathname.indexOf('/sw/') === 0) return;
-        var proxied = '/sw/p/' + b64e(rememberedUpstream.origin) +
-          location.pathname + location.search + location.hash;
-        History.prototype.replaceState.call(history, history.state, '', proxied);
-      } catch (e) { /* 諦める */ }
-    }, 500);
-  });
 
   // setAttribute('src' / 'href' / 'srcset' ...)
   guard(function () {
@@ -341,6 +354,21 @@
     ['HTMLTrackElement', 'src', true], ['HTMLInputElement', 'src', true], ['HTMLFormElement', 'action', false],
     ['HTMLImageElement', 'srcset', true], ['HTMLSourceElement', 'srcset', true],
   ].forEach(function (p) { patchProp(p[0], p[1], p[2]); });
+
+  // document.URL / documentURI を上流URLに見せる
+  guard(function () {
+    ['URL', 'documentURI'].forEach(function (k) {
+      var d = Object.getOwnPropertyDescriptor(Document.prototype, k);
+      if (!d || !d.get) return;
+      try {
+        Object.defineProperty(Document.prototype, k, {
+          configurable: true,
+          enumerable: d.enumerable,
+          get: function () { return upstreamHref() || d.get.call(this); },
+        });
+      } catch (e) { /* 諦める */ }
+    });
+  });
 
   // MutationObserver: innerHTML等で後から挿入されたリンクも全部プロキシURLに変換する
   guard(function () {
@@ -1013,5 +1041,20 @@
       });
     } catch (e) { /* 諦める */ }
     origRegister('/sw/sw.js', { scope: '/sw/' }).catch(function () {});
+    // SWに上流オリジンを伝える（アドレスバーからプレフィックスを外したため）
+    function tellUpstream() {
+      // container.controller はサイト向けに null 偽装しているので、登録側から取る
+      if (!container.ready) return;
+      container.ready.then(function (reg) {
+        try {
+          var up = upstream();
+          var target = reg && (reg.active || reg.installing || reg.waiting);
+          if (up && target) target.postMessage({ type: 'px-upstream', origin: up.origin });
+        } catch (e) { /* 諦める */ }
+      }).catch(function () {});
+    }
+    tellUpstream();
+    container.addEventListener('controllerchange', tellUpstream);
+    setTimeout(tellUpstream, 1000);
   });
 })();

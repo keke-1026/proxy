@@ -26,6 +26,16 @@ self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
+// アドレスバーからプレフィックスを外したページは client.url から上流が分からないので、
+// shim が postMessage で上流オリジンを教えてくれる
+const clientOrigins = new Map();
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data.type === 'px-upstream' && event.source && data.origin) {
+    clientOrigins.set(event.source.id, data.origin);
+  }
+});
+
 const CACHE = 'px-static-v1';
 const STATIC_DEST = new Set(['script', 'style', 'image', 'font']);
 const STATIC_EXT = /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf)$/i;
@@ -85,8 +95,9 @@ self.addEventListener('fetch', (event) => {
         // ルート相対などで漏れた同一オリジン宛ては、表示中ページの上流オリジンに付け替える
         const client = event.clientId ? await self.clients.get(event.clientId) : null;
         const p = client ? parseProxyPath(new URL(client.url).pathname) : null;
-        if (!p) return fetch(req);
-        target = new URL(p.origin + url.pathname + url.search);
+        const origin = (p && p.origin) || clientOrigins.get(event.clientId);
+        if (!origin) return fetch(req);
+        target = new URL(origin + url.pathname + url.search);
       }
       const proxied =
         self.location.origin + PREFIX + '/p/' + b64e(target.origin) + target.pathname + target.search;
