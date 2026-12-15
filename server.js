@@ -25,7 +25,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.08';
+const BUILD = 'KPX-20261215.09';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -255,8 +255,47 @@ app.use((req, res, next) => {
       maxAge: SESSION_TTL_MS,
       path: '/',
     });
+    // 端末Cookieに保存した上流Cookieを復元（サーバー再起動・セッション期限でも残る）
+    try {
+      const chunks = [];
+      for (let i = 0; i < 4; i++) {
+        const c = readCookie(req.headers.cookie, 'px-jar-' + i);
+        if (!c) break;
+        chunks.push(c);
+      }
+      if (chunks.length) {
+        const json = Buffer.from(chunks.join(''), 'base64url').toString('utf8');
+        sess.jar = CookieJar.deserializeSync(JSON.parse(json));
+      }
+    } catch { /* 壊れていたら空のjarで続行 */ }
   }
   req.sess = sess;
+  // jarが変わったら端末Cookieへ保存し直す（レスポンス送信直前に差し込む）
+  let lastSaved = null;
+  try { lastSaved = JSON.stringify(sess.jar.serializeSync()); } catch { /* ignore */ }
+  const origWriteHead = res.writeHead.bind(res);
+  res.writeHead = function (...args) {
+    try {
+      const json = JSON.stringify(sess.jar.serializeSync());
+      if (json !== lastSaved) {
+        const encoded = Buffer.from(json, 'utf8').toString('base64url');
+        if (encoded.length <= 3500 * 4) {
+          const cookies = [];
+          for (let i = 0; i * 3500 < encoded.length; i++) {
+            cookies.push(
+              'px-jar-' + i + '=' + encoded.slice(i * 3500, (i + 1) * 3500) +
+              '; Path=/; Max-Age=' + Math.floor(SESSION_TTL_MS / 1000) +
+              '; HttpOnly; SameSite=Lax' + (req.secure ? '; Secure' : '')
+            );
+          }
+          const existing = res.getHeader('set-cookie');
+          res.setHeader('set-cookie', (existing ? [].concat(existing) : []).concat(cookies));
+          lastSaved = json;
+        }
+      }
+    } catch { /* 保存できなくても通信は続ける */ }
+    return origWriteHead(...args);
+  };
   next();
 });
 

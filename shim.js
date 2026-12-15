@@ -1,4 +1,4 @@
-// KPX-20261215.08
+// KPX-20261215.09
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -578,65 +578,66 @@
       var p = upstream();
       if (!p || !document.body) return;
       var host = document.createElement('div');
-      var savedTop = null;
-      try {
-        var ls = (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage;
-        savedTop = parseFloat(ls.getItem('px-panel-top'));
-      } catch (e) {}
-      var initialTop = isFinite(savedTop) ? savedTop : Math.round(window.innerHeight * 0.62);
-      host.style.cssText = 'position:fixed;right:0;top:' + initialTop + 'px;z-index:2147483647;';
+      host.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;';
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       var style = document.createElement('style');
       style.textContent =
         ':host{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:300}' +
-        '.wrap{display:flex;align-items:center;transform:translateX(calc(100% - 20px));transition:transform .25s ease}' +
-        '.wrap.open{transform:translateX(0)}' +
-        '.handle{touch-action:none;width:20px;height:64px;border:1px solid #ddd;border-right:none;border-radius:10px 0 0 10px;background:rgba(255,255,255,.92);color:#333;cursor:pointer;font-size:14px;padding:0;flex:none}' +
-        '.panel{width:210px;background:rgba(255,255,255,.97);border:1px solid #ddd;border-right:none;border-radius:12px 0 0 12px;padding:16px 18px;color:#333;box-shadow:0 4px 16px rgba(0,0,0,.08)}' +
+        '.wrap{display:flex;flex-direction:column}' +
+        '.bar{display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;background:rgba(255,255,255,.94);border-bottom:1px solid #ddd;color:#333;backdrop-filter:blur(6px)}' +
+        '.url{flex:1;min-width:0;border:none;border-bottom:1px solid #ccc;background:transparent;color:inherit;font:inherit;font-size:13px;padding:3px 2px;outline:none}' +
+        '.url:focus{border-bottom:1px solid #333}' +
+        '.handle{width:32px;height:28px;border:1px solid #ddd;border-radius:8px;background:none;color:inherit;cursor:pointer;font-size:14px;padding:0;flex:none}' +
+        '.panel{display:none;align-self:flex-end;width:230px;max-height:calc(100vh - 38px);overflow:auto;background:rgba(255,255,255,.97);border:1px solid #ddd;border-top:none;border-radius:0 0 0 12px;padding:16px 18px;color:#333;box-shadow:0 4px 16px rgba(0,0,0,.08)}' +
+        '.wrap.open .panel{display:block}' +
         '.title{font-size:14px;letter-spacing:2px;margin-bottom:12px}' +
         '.item{display:block;width:100%;text-align:left;background:none;border:none;color:inherit;font:inherit;font-size:14px;padding:7px 0;cursor:pointer;text-decoration:underline;opacity:.85}' +
         '.item:hover{opacity:1}' +
         '.item:disabled{opacity:.4;cursor:default;text-decoration:none}' +
         '.label{font-size:11px;opacity:.5;margin:12px 0 2px}' +
         '@media (prefers-color-scheme: dark){' +
-        '.handle{background:rgba(18,18,18,.92);color:#eee;border-color:#333}' +
+        '.bar{background:rgba(18,18,18,.94);color:#eee;border-bottom-color:#333}' +
+        '.url{border-bottom-color:#555}.url:focus{border-bottom-color:#eee}' +
+        '.handle{border-color:#333}' +
         '.panel{background:rgba(18,18,18,.97);color:#eee;border-color:#333}' +
         '}';
       root.appendChild(style);
       var wrap = document.createElement('div');
       wrap.className = 'wrap';
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      var urlInput = document.createElement('input');
+      urlInput.className = 'url';
+      urlInput.type = 'text';
+      urlInput.value = upstreamHref() || '';
+      urlInput.setAttribute('aria-label', '現在のURL');
+      urlInput.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        var v = urlInput.value.trim();
+        if (!v) return;
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) {
+          v = (/\s/.test(v) || !/[.:]/.test(v))
+            ? 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(v)
+            : 'https://' + v;
+        }
+        location.href = toProxy(v);
+      });
+      setInterval(function () {
+        if (document.activeElement !== urlInput && root.activeElement !== urlInput) {
+          var href = upstreamHref();
+          if (href && urlInput.value !== href) urlInput.value = href;
+        }
+      }, 1000);
       var handle = document.createElement('button');
       handle.className = 'handle';
-      handle.textContent = '\u2039';
+      handle.textContent = '\u2630';
       handle.setAttribute('aria-label', 'メニューを開く');
-      // タップで開閉、上下ドラッグで移動（位置は保存）
-      var drag = null;
-      handle.addEventListener('pointerdown', function (e) {
-        drag = { startY: e.clientY, startTop: host.offsetTop, moved: false };
-        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      handle.addEventListener('click', function () {
+        wrap.classList.toggle('open');
       });
-      handle.addEventListener('pointermove', function (e) {
-        if (!drag) return;
-        var dy = e.clientY - drag.startY;
-        if (Math.abs(dy) > 6) drag.moved = true;
-        if (drag.moved) {
-          var top = Math.max(0, Math.min(window.innerHeight - 64, drag.startTop + dy));
-          host.style.top = top + 'px';
-        }
-      });
-      handle.addEventListener('pointerup', function () {
-        if (!drag) return;
-        if (drag.moved) {
-          try {
-            var ls2 = (typeof rawLocalStorage !== 'undefined' && rawLocalStorage) || window.localStorage;
-            ls2.setItem('px-panel-top', String(host.offsetTop));
-          } catch (err) {}
-        } else {
-          var open = wrap.classList.toggle('open');
-          handle.textContent = open ? '\u203a' : '\u2039';
-        }
-        drag = null;
-      });
+      bar.appendChild(urlInput);
+      bar.appendChild(handle);
+      wrap.appendChild(bar);
       var panel = document.createElement('div');
       panel.className = 'panel';
       var title = document.createElement('div');
@@ -806,7 +807,6 @@
       buildLine.textContent = 'KPX-20261215.08';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
-      wrap.appendChild(handle);
       wrap.appendChild(panel);
       root.appendChild(wrap);
       document.body.appendChild(host);
