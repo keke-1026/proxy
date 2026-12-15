@@ -666,8 +666,8 @@
   guard(function () {
     if (PXOFF.has('location') || !upstream()) return;
     function currentUrl() {
-      var p = parseProxyPath(location.pathname);
-      return p ? new URL(p.origin + p.rest + location.search + location.hash) : null;
+      var href = upstreamHref();
+      return href ? new URL(href + location.hash) : null;
     }
     ['hostname', 'host', 'protocol', 'port', 'pathname', 'search', 'hash', 'origin'].forEach(function (k) {
       try {
@@ -761,7 +761,7 @@
     if (window.top !== window) return;
     var CURRENT = '/sw';
     function build() {
-      var p = parseProxyPath(location.pathname);
+      var p = upstream();
       if (!p || !document.body) return;
       var host = document.createElement('div');
       var savedTop = null;

@@ -494,7 +494,7 @@
     if (window.top !== window) return;
     var CURRENT = '';
     function build() {
-      var p = parseProxyPath(location.pathname);
+      var p = upstream();
       if (!p || !document.body) return;
       var host = document.createElement('div');
       var savedTop = null;
