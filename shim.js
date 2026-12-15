@@ -1,4 +1,4 @@
-// KPX-20261215.09
+// KPX-20261215.10
 // プロキシ経由で表示されたページの中で動くクライアント側スクリプト。
 // JS が実行時に組み立てるURL（fetch / XHR / 動的な src など）をプロキシ経由に直す。
 (function () {
@@ -578,34 +578,43 @@
       var p = upstream();
       if (!p || !document.body) return;
       var host = document.createElement('div');
-      host.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;';
+      host.style.cssText = 'position:fixed;right:12px;top:12px;z-index:2147483647;';
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       var style = document.createElement('style');
       style.textContent =
         ':host{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:300}' +
-        '.wrap{display:flex;flex-direction:column}' +
-        '.bar{display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;background:rgba(255,255,255,.94);border-bottom:1px solid #ddd;color:#333;backdrop-filter:blur(6px)}' +
-        '.url{flex:1;min-width:0;border:none;border-bottom:1px solid #ccc;background:transparent;color:inherit;font:inherit;font-size:13px;padding:3px 2px;outline:none}' +
-        '.url:focus{border-bottom:1px solid #333}' +
-        '.handle{width:32px;height:28px;border:1px solid #ddd;border-radius:8px;background:none;color:inherit;cursor:pointer;font-size:14px;padding:0;flex:none}' +
-        '.panel{display:none;align-self:flex-end;width:230px;max-height:calc(100vh - 38px);overflow:auto;background:rgba(255,255,255,.97);border:1px solid #ddd;border-top:none;border-radius:0 0 0 12px;padding:16px 18px;color:#333;box-shadow:0 4px 16px rgba(0,0,0,.08)}' +
+        '.wrap{display:flex;flex-direction:column;align-items:flex-end;gap:8px}' +
+        '.handle{width:44px;height:44px;border-radius:50%;border:1px solid rgba(0,0,0,.08);background:rgba(120,120,120,.35);color:#fff;cursor:pointer;font-size:17px;padding:0;backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.18)}' +
+        '.panel{display:none;width:250px;max-height:calc(100vh - 76px);overflow:auto;background:rgba(255,255,255,.97);border:1px solid #ddd;border-radius:16px;padding:14px 16px;color:#333;box-shadow:0 8px 28px rgba(0,0,0,.14)}' +
         '.wrap.open .panel{display:block}' +
-        '.title{font-size:14px;letter-spacing:2px;margin-bottom:12px}' +
-        '.item{display:block;width:100%;text-align:left;background:none;border:none;color:inherit;font:inherit;font-size:14px;padding:7px 0;cursor:pointer;text-decoration:underline;opacity:.85}' +
+        '.url{width:100%;box-sizing:border-box;border:none;border-bottom:1px solid #ccc;background:transparent;color:inherit;font:inherit;font-size:13px;padding:4px 2px;outline:none;margin-bottom:10px}' +
+        '.url:focus{border-bottom:1px solid #333}' +
+        '.title{font-size:14px;letter-spacing:2px;margin-bottom:10px}' +
+        '.item{display:block;width:100%;text-align:left;background:none;border:none;color:inherit;font:inherit;font-size:14px;padding:6px 0;cursor:pointer;text-decoration:underline;opacity:.85}' +
         '.item:hover{opacity:1}' +
         '.item:disabled{opacity:.4;cursor:default;text-decoration:none}' +
-        '.label{font-size:11px;opacity:.5;margin:12px 0 2px}' +
+        '.label{font-size:11px;opacity:.5;margin:10px 0 2px}' +
         '@media (prefers-color-scheme: dark){' +
-        '.bar{background:rgba(18,18,18,.94);color:#eee;border-bottom-color:#333}' +
-        '.url{border-bottom-color:#555}.url:focus{border-bottom-color:#eee}' +
-        '.handle{border-color:#333}' +
         '.panel{background:rgba(18,18,18,.97);color:#eee;border-color:#333}' +
+        '.url{border-bottom-color:#555}.url:focus{border-bottom-color:#eee}' +
         '}';
       root.appendChild(style);
       var wrap = document.createElement('div');
       wrap.className = 'wrap';
-      var bar = document.createElement('div');
-      bar.className = 'bar';
+      var handle = document.createElement('button');
+      handle.className = 'handle';
+      handle.textContent = '\u25cb';
+      handle.setAttribute('aria-label', 'メニューを開く');
+      handle.addEventListener('click', function () {
+        wrap.classList.toggle('open');
+      });
+      wrap.appendChild(handle);
+      var panel = document.createElement('div');
+      panel.className = 'panel';
+      var title = document.createElement('div');
+      title.className = 'title';
+      title.textContent = 'keke pro-xyz';
+      panel.appendChild(title);
       var urlInput = document.createElement('input');
       urlInput.className = 'url';
       urlInput.type = 'text';
@@ -623,27 +632,12 @@
         location.href = toProxy(v);
       });
       setInterval(function () {
-        if (document.activeElement !== urlInput && root.activeElement !== urlInput) {
+        if (root.activeElement !== urlInput) {
           var href = upstreamHref();
           if (href && urlInput.value !== href) urlInput.value = href;
         }
       }, 1000);
-      var handle = document.createElement('button');
-      handle.className = 'handle';
-      handle.textContent = '\u2630';
-      handle.setAttribute('aria-label', 'メニューを開く');
-      handle.addEventListener('click', function () {
-        wrap.classList.toggle('open');
-      });
-      bar.appendChild(urlInput);
-      bar.appendChild(handle);
-      wrap.appendChild(bar);
-      var panel = document.createElement('div');
-      panel.className = 'panel';
-      var title = document.createElement('div');
-      title.className = 'title';
-      title.textContent = 'keke pro-xyz';
-      panel.appendChild(title);
+      panel.appendChild(urlInput);
       var shareBtn = document.createElement('button');
       shareBtn.className = 'item';
       shareBtn.textContent = '共有リンクをコピー';

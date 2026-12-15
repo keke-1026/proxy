@@ -25,7 +25,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.09';
+const BUILD = 'KPX-20261215.10';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -157,15 +157,15 @@ function sendPage(res, status, title, body, req) {
   body.dark-mode { background: #121212; color: #eee; }
   .material-symbols-outlined { font-size: 18px; vertical-align: middle; }
   button, input, select { font-family: inherit; font-weight: 300; outline: none; }
-  .hub { padding: 50px; box-sizing: border-box; display: flex; flex-direction: column; min-height: 100vh; }
-  @media (max-width: 600px) { .hub { padding: 28px 22px; } }
-  .hub-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
+  .hub { padding: 28px 50px 18px; box-sizing: border-box; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  @media (max-width: 600px) { .hub { padding: 18px 22px 12px; } }
+  .hub-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
   h1 { font-weight: 300; font-size: 24px; margin: 0; letter-spacing: 2px; }
   h1 .ver { font-size: 12px; opacity: 0.5; letter-spacing: 0; margin-left: 8px; }
   h2 { font-weight: 300; font-size: 16px; margin: 0 0 12px; letter-spacing: 1px; }
   .action-btn { background: none; border: none; font-size: 16px; cursor: pointer; text-align: left; padding: 0; display: inline-flex; align-items: center; gap: 5px; color: inherit; }
   .action-btn:hover { opacity: 0.7; }
-  .creation-area { display: flex; flex-direction: column; gap: 15px; max-width: 400px; margin-bottom: 60px; }
+  .creation-area { display: flex; flex-direction: column; gap: 10px; max-width: 400px; margin-bottom: 18px; }
   .input-group { display: flex; flex-direction: column; gap: 5px; text-align: left; }
   .input-label { font-size: 12px; opacity: 0.7; }
   input[type="text"] { border: none; border-bottom: 1px solid #ccc; padding: 5px 0; font-size: 16px; background: transparent; width: 100%; box-sizing: border-box; color: inherit; }
@@ -179,7 +179,7 @@ function sendPage(res, status, title, body, req) {
   .vermenu { margin-top: 10px; font-size: 14px; }
   .vermenu summary { cursor: pointer; opacity: 0.8; }
   .vermenu a { display: block; color: inherit; text-decoration: underline; padding: 4px 0 4px 16px; font-size: 14px; }
-  .history-area { max-width: 560px; margin-bottom: 60px; }
+  .history-area { max-width: 560px; margin-bottom: 14px; min-height: 0; overflow-y: auto; }
   .history-head { display: flex; justify-content: space-between; align-items: center; }
   .history-list { display: flex; flex-direction: column; }
   .history-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eee; }
@@ -190,10 +190,10 @@ function sendPage(res, status, title, body, req) {
   .history-del { background: none; border: none; color: inherit; opacity: 0.4; cursor: pointer; padding: 2px; }
   .history-del:hover { opacity: 0.9; }
   .history-empty { font-size: 13px; opacity: 0.5; }
-  .hub-footer { margin-top: auto; padding-top: 40px; border-top: 1px solid #eee; display: flex; gap: 40px; font-size: 14px; flex-wrap: wrap; }
+  .hub-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid #eee; display: flex; gap: 28px; font-size: 13px; flex-wrap: wrap; }
   body.dark-mode .hub-footer { border-top: 1px solid #2a2a2a; }
   .footer-section { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 250px; }
-  .footer-text { font-size: 12px; line-height: 1.7; opacity: 0.8; }
+  .footer-text { font-size: 11px; line-height: 1.55; opacity: 0.8; }
   .footer-text a { color: inherit; }
   .footer-text ul { margin: 0; padding-left: 16px; }
   @media (prefers-color-scheme: dark) {
