@@ -25,7 +25,7 @@ const gzip = promisify(zlib.gzip);
 // 設定（環境変数）
 // ==========================================
 const VERSION = 'v4.0';
-const BUILD = 'KPX-20261215.12';
+const BUILD = 'KPX-20261215.13';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -157,7 +157,7 @@ function sendPage(res, status, title, body, req) {
   body.dark-mode { background: #121212; color: #eee; }
   .material-symbols-outlined { font-size: 18px; vertical-align: middle; }
   button, input, select { font-family: inherit; font-weight: 300; outline: none; }
-  .hub { padding: 24px 40px 14px; box-sizing: border-box; display: grid; grid-template-columns: minmax(0,1fr) 320px; grid-template-rows: auto minmax(0,1fr) auto; column-gap: 44px; height: 100dvh; overflow: hidden; }
+  .hub { padding: 24px 40px 14px; box-sizing: border-box; display: grid; grid-template-columns: minmax(0,560px); grid-template-rows: auto auto minmax(0,1fr) auto; height: 100dvh; overflow: hidden; }
   .hub-header, .hub-footer, .build-line { grid-column: 1 / -1; }
   @media (max-width: 800px) { .hub { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto minmax(0,1fr) auto; } .hub-header, .hub-footer, .build-line { grid-column: 1; } }
   @media (max-width: 600px) { .hub { padding: 18px 22px 12px; } }
@@ -373,34 +373,9 @@ function renderHome(req, res, current) {
 </div>
 <div class="hub-footer">
   <div class="footer-section">
-    <h2>使い方</h2>
     <div class="footer-text">
-      URLか検索ワードを入れてアクセスするだけです。検索ワードのときはDuckDuckGoで検索します。<br>
-      表示中のページ右下の「共有」ボタンで、短縮URLを発行してコピーできます。<br>
-      うまく表示できないサイトは、バージョン切替からSWベータを試してみてください。
+      <a href="https://github.com/keke-1026/proxy">GitHub</a>　<a href="https://github.com/keke-1026">作者（keke）</a>　&copy; 2026 keke
     </div>
-  </div>
-  <div class="footer-section">
-    <h2>更新履歴</h2>
-    <div class="footer-text">
-      <ul>
-        <li>2026-12-15 v4.0。アドレスバーからプロキシ用プレフィックスを外し、サイトのルーターに本来のパスを見せるように</li>
-        <li>2026-12-12 旧バージョン v3.1 を削除。現行とSWベータの2本に</li>
-        <li>2026-12-12 ホームを刷新。ダークモードを追加</li>
-        <li>2026-12-12 固定IP経由の通信に対応。YouTubeの検索・再生が可能に</li>
-        <li>2026-12-12 SWベータ（Service Worker方式）を追加。ベータ版はSWに統合</li>
-        <li>2026-12-12 共有リンク（短縮URL）を追加。ログイン画面を廃止</li>
-        <li>2026-12-12 バージョン分けを開始。旧バージョンは v3.1 として残置</li>
-      </ul>
-    </div>
-  </div>
-  <div class="footer-section">
-    <h2>リンク</h2>
-    <div class="footer-text">
-      <a href="https://github.com/keke-1026/proxy">GitHub</a><br>
-      <a href="https://github.com/keke-1026">作者（keke）</a>
-    </div>
-    <div class="footer-text">&copy; 2026 keke</div>
   </div>
 </div>
 <div class="build-line" style="margin-top:10px;font-size:11px;color:#999;">${BUILD}</div>
