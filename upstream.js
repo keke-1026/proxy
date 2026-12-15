@@ -1,3 +1,4 @@
+// build 20261215-1
 'use strict';
 // 上流プロキシ: UPSTREAM_PROXY が設定されていると、指定バージョンの上流通信をそのプロキシ経由にする。
 //   UPSTREAM_PROXY=socks5://127.0.0.1:1080        (wireproxy 経由で固定IPから出る場合)

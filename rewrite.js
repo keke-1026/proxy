@@ -1,3 +1,4 @@
+// build 20261215-1
 'use strict';
 // HTML / CSS の URL 書き換え。
 // 上流URL(https://example.com/a/b) を  /p/<base64url(https://example.com)>/a/b  に変換する（urlcodec.js）。

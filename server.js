@@ -24,7 +24,8 @@ const gzip = promisify(zlib.gzip);
 // ==========================================
 // 設定（環境変数）
 // ==========================================
-const VERSION = 'v3.1.0';
+const VERSION = 'v4.0';
+const BUILD = '20261215-1';
 const PORT = process.env.PORT || 3000;
 
 // User-Agentは端末のものをそのまま使う（スマホならスマホ表示になる）。
@@ -337,6 +338,7 @@ function renderHome(req, res, current) {
     <h2>更新履歴</h2>
     <div class="footer-text">
       <ul>
+        <li>2026-12-15 v4.0。アドレスバーからプロキシ用プレフィックスを外し、サイトのルーターに本来のパスを見せるように</li>
         <li>2026-12-12 旧バージョン v3.1 を削除。現行とSWベータの2本に</li>
         <li>2026-12-12 ホームを刷新。ダークモードを追加</li>
         <li>2026-12-12 固定IP経由の通信に対応。YouTubeの検索・再生が可能に</li>
@@ -355,6 +357,7 @@ function renderHome(req, res, current) {
     <div class="footer-text">&copy; 2026 keke</div>
   </div>
 </div>
+<div style="margin-top:24px;font-size:11px;color:#999;">build ${BUILD}</div>
 <script src="/__home.js"></script>`
   );
 }

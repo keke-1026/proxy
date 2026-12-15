@@ -1,3 +1,4 @@
+// build 20261215-1
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -159,12 +160,30 @@
   if (rawFetch) {
     guard(function () {
       window.fetch = function (input, init) {
+        var originalUrl = (typeof Request !== 'undefined' && input instanceof Request)
+          ? input.url : String(input);
+        var promise;
         if (typeof Request !== 'undefined' && input instanceof Request) {
           var nu = toProxy(input.url);
           if (nu !== input.url) input = new Request(nu, input);
-          return rawFetch(input, init);
+          promise = rawFetch(input, init);
+        } else {
+          promise = rawFetch(toProxy(input), init);
         }
-        return rawFetch(toProxy(input), init);
+        if (/videoplayback|googlevideo/.test(originalUrl)) {
+          promise = promise.then(function (res) {
+            if (res.status >= 400 && pxErrors.length < 20) {
+              pxErrors.push('video fetch ' + res.status + ' ' + originalUrl.slice(0, 200));
+            }
+            return res;
+          }, function (err) {
+            if (pxErrors.length < 20) {
+              pxErrors.push('video fetch failed ' + String(err).slice(0, 200));
+            }
+            throw err;
+          });
+        }
+        return promise;
       };
     });
   }
