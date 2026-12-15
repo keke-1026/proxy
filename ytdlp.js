@@ -1,4 +1,4 @@
-// KPX-20261215.23
+// KPX-20261215.24
 'use strict';
 // ホームのツール置き場: yt-dlp で情報取得とダウンロード。
 // バイナリは start.sh が /tmp/yt-dlp に置く。なければ 503。
@@ -85,20 +85,36 @@ function mount(app, sendError) {
     const format = String(req.query.format || 'bestvideo+bestaudio/best');
     if (!url) return sendError(res, 400, 'URLが正しくありません。');
     if (!/^[\w+.\/-]+$/.test(format)) return sendError(res, 400, 'フォーマット指定が正しくありません。');
-    const name = String(req.query.name || 'download').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'download';
-    res.set({
-      'content-type': 'application/octet-stream',
-      'content-disposition': `attachment; filename="${name}"`,
-      'cache-control': 'private, no-store',
-    });
+    const name = String(req.query.name || 'download.mkv').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'download.mkv';
     const child = spawn(BIN, [...baseArgs(), '-f', format, '--merge-output-format', 'mkv', '-o', '-', '--', url],
       { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
+    let started = false;
     child.stderr.on('data', (d) => { err += d; });
-    child.stdout.pipe(res);
-    child.on('error', () => { if (!res.headersSent) sendError(res, 502, 'yt-dlp を起動できませんでした。'); else res.destroy(); });
+    child.stdout.on('data', (d) => {
+      if (!started) {
+        started = true;
+        res.set({
+          'content-type': 'application/octet-stream',
+          'content-disposition': `attachment; filename="${name}"`,
+          'cache-control': 'private, no-store',
+        });
+      }
+      res.write(d);
+    });
+    child.on('error', (e) => {
+      if (!started) sendError(res, 502, 'yt-dlp を起動できませんでした: ' + e.message);
+      else res.destroy();
+    });
     child.on('close', (code) => {
-      if (code !== 0 && !res.writableEnded) res.destroy();
+      if (!started) {
+        const last = err.trim().split('\n').filter(Boolean).pop() || '';
+        sendError(res, 502, 'ダウンロードできませんでした: ' + last.slice(0, 300));
+      } else if (code !== 0 && !res.writableEnded) {
+        res.destroy();
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     });
     res.on('close', () => { if (!res.writableFinished) child.kill('SIGKILL'); });
   });
