@@ -1,4 +1,4 @@
-// KPX-20261215.13
+// KPX-20261215.14
 // SWベータ経由で表示されたページの中で動くクライアント側スクリプト。
 // ベータ版 shim と同じ差し替えに加え、Service Worker (/sw/sw.js) を登録する。
 (function () {
@@ -156,24 +156,6 @@
       return new Set();
     }
   })();
-
-  // YouTube SABR対策: serverAbrStreamingUrlを消して通常再生に寄せる
-  guard(function () {
-    function stripSabr(obj) {
-      try {
-        if (obj && obj.streamingData) delete obj.streamingData.serverAbrStreamingUrl;
-      } catch (e) { /* 諦める */ }
-      return obj;
-    }
-    var stored;
-    try {
-      Object.defineProperty(window, 'ytInitialPlayerResponse', {
-        configurable: true,
-        get: function () { return stored; },
-        set: function (v) { stored = stripSabr(v); },
-      });
-    } catch (e) { /* 諦める */ }
-  });
 
   // fetch
   if (rawFetch) {
@@ -1135,7 +1117,7 @@
       });
       panel.appendChild(reportBtn);
       var buildLine = document.createElement('div');
-      buildLine.textContent = 'KPX-20261215.13';
+      buildLine.textContent = 'KPX-20261215.14';
       buildLine.style.cssText = 'font-size:10px;color:#999;padding:8px 14px 2px;';
       panel.appendChild(buildLine);
       wrap.appendChild(panel);
